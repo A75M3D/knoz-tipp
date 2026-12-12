@@ -5,10 +5,7 @@ service firebase.storage {
     function signedIn() { return request.auth != null; }
     function isAdmin() {
       return signedIn()
-        && (
-          request.auth.token.admin == true ||
-          firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
-        );
+        && request.auth.token.email == 'fastapk78@gmail.com';
     }
     function activeSubscription() {
       return signedIn()
