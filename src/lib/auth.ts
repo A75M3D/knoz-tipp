@@ -1,17 +1,98 @@
-import { collection, doc, getDoc, getDocs, limit, query, setDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
+import { db, auth, firebaseEnabled } from './firebase';
 import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, type User } from 'firebase/auth';
-import { auth, firebaseEnabled } from './firebase';
 
 export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; isAdmin: boolean; academicLevel?: number };
-async function mapUser(user: User): Promise<AppUser> { const token = await user.getIdTokenResult(); let academicLevel: number | undefined; let admin = Boolean(token.claims.admin); if (db) { const profile = await getDoc(doc(db, 'users', user.uid)); academicLevel = Number(profile.data()?.academicLevel || 0) || undefined; try { await getDocs(query(collection(db, 'users'), limit(1))); admin = true; } catch { /* قواعد Firestore تمنح قراءة المجموعة للأدمن فقط */ } } return { uid: user.uid, email: user.email ?? '', name: user.displayName ?? user.email?.split('@')[0] ?? 'طالب', photoUrl: user.photoURL ?? undefined, isAdmin: admin, academicLevel }; }
-export async function signIn(email: string, password: string): Promise<AppUser> { const normalizedEmail = email.trim().toLowerCase(); if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن تسجيل الدخول في وضع تجريبي.'); const result = await signInWithEmailAndPassword(auth, normalizedEmail, password); const appUser = await mapUser(result.user); if (!result.user.emailVerified && !appUser.isAdmin) { await sendEmailVerification(result.user); await signOut(auth); throw new Error('البريد غير مؤكد. أرسلنا رسالة تأكيد جديدة، راجع الوارد والرسائل غير المرغوب فيها ثم اضغط الرابط.'); } return appUser; }
-export async function signUp(name: string, email: string, password: string, academicLevel = 1): Promise<AppUser> { const normalizedEmail = email.trim().toLowerCase(); if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن إنشاء حساب في وضع تجريبي.'); const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password); await updateProfile(result.user, { displayName: name }); await sendEmailVerification(result.user); if (db) await setDoc(doc(db, 'users', result.user.uid), { name, email: normalizedEmail, academicLevel: Number(academicLevel), emailVerified: false, updatedAt: new Date().toISOString() }, { merge: true }); return mapUser(result.user); }
-export async function resendVerificationEmail() { if (!auth?.currentUser) throw new Error('انتهت جلسة التسجيل، أعد إنشاء الحساب أو سجّل الدخول لإعادة الإرسال.'); await sendEmailVerification(auth.currentUser); }
-export async function logOut() { if (firebaseEnabled && auth) await signOut(auth); localStorage.removeItem('knooz-user'); localStorage.removeItem('knooz-admin-session'); }
-export function getStoredUser(): AppUser | null { try { return JSON.parse(localStorage.getItem('knooz-user') || 'null') as AppUser | null; } catch { return null; } }
-export function observeAuth(callback: (user: AppUser | null) => void) { if (!auth || !firebaseEnabled) { callback(null); return () => undefined; } return onAuthStateChanged(auth, async (user) => { callback(user ? await mapUser(user) : null); }); }
 
-export async function changePassword(password: string) { if (firebaseEnabled && auth?.currentUser) { await updatePassword(auth.currentUser, password); return; } if (password.length < 6) throw new Error('استخدم كلمة مرور من 6 أحرف على الأقل.'); localStorage.setItem('knooz-demo-password-updated', 'true'); }
+const ADMIN_EMAIL = 'fastapk78@gmail.com';
 
-export async function resetPassword(email: string) { if (!auth || !firebaseEnabled) throw new Error('Firebase Authentication غير متاح حالياً.'); if (!email) throw new Error('اكتب البريد الإلكتروني أولاً.'); await sendPasswordResetEmail(auth, email); }
+async function mapUser(user: User): Promise<AppUser> {
+  const token = await user.getIdTokenResult();
+  let academicLevel: number | undefined;
+  const isAdmin = Boolean(token.claims.admin) || user.email?.toLowerCase() === ADMIN_EMAIL;
+  if (db) {
+    const profile = await getDoc(doc(db, 'users', user.uid));
+    academicLevel = Number(profile.data()?.academicLevel || 0) || undefined;
+  }
+  return {
+    uid: user.uid,
+    email: user.email ?? '',
+    name: user.displayName ?? user.email?.split('@')[0] ?? 'طالب',
+    photoUrl: user.photoURL ?? undefined,
+    isAdmin,
+    academicLevel,
+  };
+}
+
+export async function signIn(email: string, password: string): Promise<AppUser> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail || !password) throw new Error('أدخل البريد الإلكتروني وكلمة المرور.');
+  if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن تسجيل الدخول.');
+  const result = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+  const appUser = await mapUser(result.user);
+  if (!result.user.emailVerified && !appUser.isAdmin) {
+    try { await sendEmailVerification(result.user); } catch { /* يمكن إعادة الإرسال لاحقاً من شاشة التحقق */ }
+    await signOut(auth);
+    throw new Error('البريد غير مؤكد. أرسلنا رسالة تأكيد جديدة، راجع الوارد والرسائل غير المرغوب فيها ثم اضغط الرابط.');
+  }
+  return appUser;
+}
+
+export async function signUp(name: string, email: string, password: string, academicLevel = 1): Promise<AppUser> {
+  const cleanName = name.trim();
+  const normalizedEmail = email.trim().toLowerCase();
+  if (cleanName.length < 2) throw new Error('اكتب الاسم الكامل.');
+  if (!normalizedEmail || password.length < 6) throw new Error('استخدم بريداً صحيحاً وكلمة مرور من 6 أحرف على الأقل.');
+  if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن إنشاء الحساب.');
+  const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+  try {
+    await updateProfile(result.user, { displayName: cleanName });
+    await sendEmailVerification(result.user);
+    if (db) {
+      await setDoc(doc(db, 'users', result.user.uid), {
+        name: cleanName,
+        email: normalizedEmail,
+        academicLevel: Number(academicLevel),
+        emailVerified: false,
+        updatedAt: new Date().toISOString(),
+      }, { merge: true });
+    }
+    return mapUser(result.user);
+  } catch (error) {
+    await signOut(auth);
+    throw error;
+  }
+}
+
+export async function resendVerificationEmail() {
+  if (!auth?.currentUser) throw new Error('انتهت جلسة التسجيل، أعد إنشاء الحساب أو سجّل الدخول لإعادة الإرسال.');
+  if (auth.currentUser.emailVerified) throw new Error('هذا البريد مؤكد بالفعل. سجّل الدخول للمتابعة.');
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function logOut() {
+  if (firebaseEnabled && auth) await signOut(auth);
+  localStorage.removeItem('knooz-user');
+  localStorage.removeItem('knooz-admin-session');
+}
+
+export function getStoredUser(): AppUser | null {
+  try { return JSON.parse(localStorage.getItem('knooz-user') || 'null') as AppUser | null; } catch { return null; }
+}
+
+export function observeAuth(callback: (user: AppUser | null) => void) {
+  if (!auth || !firebaseEnabled) { callback(null); return () => undefined; }
+  return onAuthStateChanged(auth, async (user) => { callback(user ? await mapUser(user) : null); });
+}
+
+export async function changePassword(password: string) {
+  if (firebaseEnabled && auth?.currentUser) { await updatePassword(auth.currentUser, password); return; }
+  if (password.length < 6) throw new Error('استخدم كلمة مرور من 6 أحرف على الأقل.');
+  localStorage.setItem('knooz-demo-password-updated', 'true');
+}
+
+export async function resetPassword(email: string) {
+  if (!auth || !firebaseEnabled) throw new Error('Firebase Authentication غير متاح حالياً.');
+  if (!email.trim()) throw new Error('اكتب البريد الإلكتروني أولاً.');
+  await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+}

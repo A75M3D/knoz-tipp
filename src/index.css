@@ -6,3 +6,6 @@
 .dark body{background:#102b35;color:#e6f4f2}.dark .bg-white{background-color:#173f4a!important}.dark .bg-\[\#f7fbfb\]{background-color:#102b35!important}.dark .text-ink,.dark .text-deep{color:#e6f4f2}.dark .text-slate-500{color:#a8c1c4}.dark .border-\[\#e4eef0\],.dark .border-\[\#dcefee\]{border-color:#2d5960}.dark .glass{background:rgba(16,43,53,.88)}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(7,140,151,.38);outline-offset:3px}
 @media (max-width:640px){header{padding-top:env(safe-area-inset-top)}.glass{backdrop-filter:blur(16px)}}
+
+@keyframes auth-in { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }

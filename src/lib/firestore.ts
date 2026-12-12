@@ -37,6 +37,16 @@ export async function activateStudentSubscription(uid: string, studentName: stri
 }
 export async function getStudentSubscription(uid: string) { if (!db || !firebaseEnabled) return null; const snapshot = await getDoc(doc(db, 'subscriptions', uid)); return snapshot.exists() ? snapshot.data() : null; }
 
+export type AdminInvoice = { id: string; invoiceNumber: string; studentId: string; studentName: string; planMonths: number; amount: number; currency: string; issuedAt: string; startsAt: string; endsAt: string; status: 'paid' | 'pending' | 'expired' };
+export async function getAdminInvoices(): Promise<AdminInvoice[]> {
+  if (!db || !firebaseEnabled) return [];
+  const snapshot = await getDocs(query(collection(db, 'invoices'), orderBy('issuedAt', 'desc'), limit(100)));
+  return snapshot.docs.map((item) => {
+    const data = item.data() as Record<string, any>;
+    return { id: item.id, invoiceNumber: String(data.invoiceNumber || item.id), studentId: String(data.userId || data.studentId || ''), studentName: String(data.studentName || 'طالب'), planMonths: Number(data.planMonths || 1), amount: Number(data.amount || 0), currency: String(data.currency || 'SDG'), issuedAt: String(data.issuedAt || data.updatedAt || new Date().toISOString()), startsAt: String(data.startsAt || data.issuedAt || new Date().toISOString()), endsAt: String(data.endsAt || data.issuedAt || new Date().toISOString()), status: data.status === 'active' ? 'paid' : (data.status === 'pending' ? 'pending' : 'paid') };
+  });
+}
+
 export async function createMaterial(input: MaterialInput) {
   if (!db || !firebaseEnabled) return false;
   await addDoc(collection(db, 'materials'), { ...input, lessons: Number(input.lessons), createdAt: new Date().toISOString(), published: true });
