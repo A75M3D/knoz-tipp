@@ -25,7 +25,6 @@ body:after{width:190px;height:190px;left:-90px;bottom:18%;background:linear-grad
 .app-header img{box-shadow:0 6px 18px rgba(8,127,140,.14);background:#fff;padding:3px}
 .auth-inspired-hero{animation:auth-in .6s ease-out both;box-shadow:0 20px 60px rgba(8,127,140,.12),inset 0 1px 0 rgba(255,255,255,.8)!important}
 .auth-inspired-hero:before{content:"";position:absolute;right:-70px;top:-90px;width:260px;height:260px;border:1px dashed rgba(8,127,140,.18);border-radius:50%;animation:spin 18s linear infinite}
-.auth-inspired-hero:after{content:"✦";position:absolute;right:28%;top:22px;color:rgba(214,167,43,.55);font-size:28px;animation:float 4s ease-in-out infinite}
 main>section{animation:section-rise .55s ease-out both}
 main>section:nth-child(2){animation-delay:.06s}main>section:nth-child(3){animation-delay:.12s}
 main section[class*="rounded-2xl"],main section[class*="rounded-3xl"]{box-shadow:var(--k-shadow)}
