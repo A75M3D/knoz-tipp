@@ -1,18 +1,62 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Admin is decided ONLY by the custom claim `admin: true` (see docs/ADMIN_SETUP.md).
+    function isAdmin() {
+      return signedIn() && request.auth.token.admin == true;
+    }
+
+    function isImage(maxBytes) {
+      return request.resource.size <= maxBytes
+        && request.resource.contentType.matches('image/.*');
+    }
+
+    function isPdf(maxBytes) {
+      return request.resource.size <= maxBytes
+        && request.resource.contentType == 'application/pdf';
+    }
+
+    // Course covers (public images) and PDFs uploaded from the admin panel.
+    match /courses/{courseId}/covers/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && isImage(5 * 1024 * 1024);
+      allow delete: if isAdmin();
+    }
+
+    match /courses/{courseId}/pdfs/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && isPdf(25 * 1024 * 1024);
+      allow delete: if isAdmin();
+    }
+
+    // Anything else under /courses is admin-only and limited to images or PDFs.
     match /courses/{allPaths=**} {
       allow read: if true;
-      allow write: if request.auth != null
-        && (request.auth.token.admin == true || request.auth.token.email == 'admin@knooz.tibb');
+      allow write: if isAdmin()
+        && (isImage(5 * 1024 * 1024) || isPdf(25 * 1024 * 1024));
+      allow delete: if isAdmin();
     }
+
     match /materials/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && (request.auth.token.admin == true || request.auth.token.email == 'admin@knooz.tibb');
+      allow read: if signedIn();
+      allow write: if isAdmin()
+        && (isImage(5 * 1024 * 1024) || isPdf(25 * 1024 * 1024));
+      allow delete: if isAdmin();
     }
+
+    // Per-user files (for example avatars): owner only, images only, 5 MB max.
     match /users/{uid}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.auth.uid == uid && isImage(5 * 1024 * 1024);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
     }
   }
 }
