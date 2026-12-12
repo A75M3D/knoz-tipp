@@ -6,7 +6,7 @@ import { getCourses, getLevelLeaders, getStudentSubscription, saveStudentProgres
 import Admin from './Admin';
 import AdminAuthGate from './AdminAuthGate';
 import AuthPanel from './AuthPanel';
-import { changePassword, getStoredUser, logOut, type AppUser } from './lib/auth';
+import { changePassword, getStoredUser, logOut, observeAuth, type AppUser } from './lib/auth';
 import { useI18n, LanguageProvider } from './lib/i18n';
 import { formatDate, isSubscriptionActive, makeInvoice, readInvoice, readRequests, saveRequests, type SubscriptionInvoice, type SubscriptionRequest } from './lib/subscription';
 
@@ -25,6 +25,7 @@ function AppContent() {
   const uid = authUser?.uid ?? 'demo-student';
   const subscribed = isSubscriptionActive(invoice);
   useEffect(() => { getLocalProgress().then(p => setProgress(p)); Promise.all([getCourses().catch(() => []), getLevelLeaders().catch(() => [])]).then(([courses, topStudents]) => { setSubjects(courses); setLeaders(topStudents); }).finally(() => setLoading(false)); }, []);
+  useEffect(() => observeAuth(setAuthUser), []);
   useEffect(() => { const handler = (event: Event) => { event.preventDefault(); setInstallPrompt(event); setShowInstallButton(true); }; const installed = () => { localStorage.setItem('knooz-installed', 'true'); setInstallPrompt(null); setShowInstallButton(false); }; const updateAvailable = () => setShowUpdateNotice(true); window.addEventListener('beforeinstallprompt', handler); window.addEventListener('appinstalled', installed); window.addEventListener('knooz:pwa-update', updateAvailable); return () => { window.removeEventListener('beforeinstallprompt', handler); window.removeEventListener('appinstalled', installed); window.removeEventListener('knooz:pwa-update', updateAvailable); }; }, []);
   useEffect(() => { if (authUser?.academicLevel) setFilter(`المستوى ${authUser.academicLevel}`); }, [authUser?.academicLevel]);
   useEffect(() => { let cancelled = false; const loadSubscription = async () => { setInvoice(readInvoice(uid)); if (authUser?.uid) { try { const remote = await getStudentSubscription(authUser.uid); if (!cancelled && remote?.endsAt) setInvoice({ id: String(remote.invoiceNumber || authUser.uid), invoiceNumber: String(remote.invoiceNumber || 'KNOZ'), studentId: authUser.uid, studentName: authUser.name, planMonths: Number(remote.planMonths || 1), amount: Number(remote.amount || 0), currency: String(remote.currency || 'SDG'), issuedAt: String(remote.updatedAt || new Date().toISOString()), startsAt: String(remote.startsAt), endsAt: String(remote.endsAt), status: remote.status === 'active' ? 'paid' : 'expired' }); } catch { /* الاشتراك المحلي يظل متاحاً عند تعذر الاتصال */ } } }; loadSubscription(); const timer = window.setInterval(loadSubscription, 30000); return () => { cancelled = true; window.clearInterval(timer); }; }, [uid, authUser?.uid, authUser?.name]);

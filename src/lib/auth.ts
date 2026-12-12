@@ -1,6 +1,6 @@
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from './firebase';
-import { createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, type User } from 'firebase/auth';
+import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, type User } from 'firebase/auth';
 import { auth, firebaseEnabled } from './firebase';
 
 export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; isAdmin: boolean; academicLevel?: number };
@@ -11,6 +11,7 @@ export async function signUp(name: string, email: string, password: string, acad
 export async function resendVerificationEmail() { if (!auth?.currentUser) throw new Error('انتهت جلسة التسجيل، أعد إنشاء الحساب أو سجّل الدخول لإعادة الإرسال.'); await sendEmailVerification(auth.currentUser, verificationActionSettings); }
 export async function logOut() { if (firebaseEnabled && auth) await signOut(auth); localStorage.removeItem('knooz-user'); localStorage.removeItem('knooz-admin-session'); }
 export function getStoredUser(): AppUser | null { try { return JSON.parse(localStorage.getItem('knooz-user') || 'null') as AppUser | null; } catch { return null; } }
+export function observeAuth(callback: (user: AppUser | null) => void) { if (!auth || !firebaseEnabled) { callback(null); return () => undefined; } return onAuthStateChanged(auth, async (user) => { callback(user ? await mapUser(user) : null); }); }
 
 export async function changePassword(password: string) { if (firebaseEnabled && auth?.currentUser) { await updatePassword(auth.currentUser, password); return; } if (password.length < 6) throw new Error('استخدم كلمة مرور من 6 أحرف على الأقل.'); localStorage.setItem('knooz-demo-password-updated', 'true'); }
 
