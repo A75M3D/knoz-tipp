@@ -123,7 +123,7 @@ export function average(values: number[]) { return values.length ? Math.round(va
 export function highest(values: number[]) { return values.length ? Math.max(...values) : 0; }
 export function isFirestoreReady() { return firebaseEnabled && Boolean(db); }
 export async function getResultStats() {
-  if (!db || !firebaseEnabled) return { average: 89, highest: 98, activeStudents: 128 };
+  if (!db || !firebaseEnabled) return { average: 0, highest: 0, activeStudents: 0 };
   const snapshot = await getDocs(collection(db, 'results'));
   const scores = snapshot.docs.map((item) => Number(item.data().score ?? 0)).filter((score) => Number.isFinite(score));
   return { average: average(scores), highest: highest(scores), activeStudents: new Set(snapshot.docs.map((item) => item.data().userId).filter(Boolean)).size };

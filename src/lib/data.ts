@@ -19,4 +19,4 @@ export const mockQuizzes: Quiz[] = [
   { title: 'مراجعة الأسبوع', subject: 'متنوع', questions: 20, difficulty: 'سهل', score: '92%' },
 ];
 export type StudentProgress = { completed: number; streak: number; lastVisited: string };
-export const defaultProgress: StudentProgress = { completed: 12, streak: 7, lastVisited: new Date().toISOString() };
+export const defaultProgress: StudentProgress = { completed: 0, streak: 0, lastVisited: new Date().toISOString() };

@@ -6,13 +6,13 @@ import CourseManager from './CourseManager';
 import StudentManager from './StudentManager';
 
 type Question = { text: string; type: 'single' | 'multiple'; options: string[]; correct: number[] };
-const demoLeaders = [{ name: 'محمد أحمد', progress: 98, score: 96, streak: 24 }, { name: 'سارة علي', progress: 94, score: 93, streak: 18 }, { name: 'عبدالله حسن', progress: 91, score: 89, streak: 16 }];
 const blankQuestion = (): Question => ({ text: '', type: 'single', options: ['', '', '', ''], correct: [] });
+const demoLeaders: Array<{ name: string; progress: number; score: number; streak: number }> = [];
 export default function Admin({ onBack }: { onBack: () => void }) {
-  const [tab, setTab] = useState<'courses'|'students'|'exam'|'subscriptions'|'stats'>('courses'); const [message, setMessage] = useState(''); const [stats, setStats] = useState({ average: 89, highest: 98, activeStudents: 128 });
+  const [tab, setTab] = useState<'courses'|'students'|'exam'|'subscriptions'|'stats'>('courses'); const [message, setMessage] = useState(''); const [stats, setStats] = useState({ average: 0, highest: 0, activeStudents: 0 });
   const [exam, setExam] = useState({ title: '', subject: 'التشريح', durationMinutes: 20, questions: [blankQuestion()] });
   const [requests, setRequests] = useState<SubscriptionRequest[]>(() => readRequests());
-  const [billing, setBilling] = useState({ studentId: 'demo-student', studentName: 'أحمد محمد علي', months: 1, amount: 150 });
+  const [billing, setBilling] = useState({ studentId: '', studentName: '', months: 1, amount: 0 });
   useEffect(() => { getResultStats().then(setStats).catch(() => undefined); }, []);
   const saveExam = async (e: React.FormEvent) => { e.preventDefault(); if (!exam.title || exam.questions.some(q => !q.text || q.options.some(o => !o))) return setMessage('أكمل اسم الامتحان والأسئلة والخيارات الأربعة.'); if (exam.questions.some(q => !q.correct.length)) return setMessage('حدد إجابة صحيحة واحدة على الأقل لكل سؤال.'); const payload: ExamInput = { title: exam.title, subject: exam.subject, durationMinutes: exam.durationMinutes, questions: exam.questions.length, maxScore: 100, items: exam.questions }; await createExam(payload); setMessage(isFirestoreReady() ? 'تم حفظ الامتحان مع أسئلته في Firestore.' : 'تم تجهيز الامتحان تجريبياً. أضف Firebase للحفظ السحابي.'); setExam({ title: '', subject: 'التشريح', durationMinutes: 20, questions: [blankQuestion()] }); };
   const issueSubscription = (request?: SubscriptionRequest) => { const studentId = request?.studentId || billing.studentId; const studentName = request?.studentName || billing.studentName; const months = request?.planMonths || billing.months; const startsAt = new Date(); const endsAt = new Date(startsAt); endsAt.setMonth(endsAt.getMonth() + months); const invoice = makeInvoice({ studentId, studentName, planMonths: months, amount: billing.amount, currency: 'SDG', startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }); localStorage.setItem(invoiceKey(studentId), JSON.stringify(invoice)); const next = requests.map(item => item.id === request?.id ? { ...item, status: 'approved' as const, invoice } : item); setRequests(next); saveRequests(next); setMessage(`تم تفعيل اشتراك ${studentName} حتى ${endsAt.toLocaleDateString('ar')} وإصدار الفاتورة ${invoice.invoiceNumber}.`); };

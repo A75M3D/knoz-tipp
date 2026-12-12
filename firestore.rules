@@ -11,10 +11,11 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return signedIn() && (
-        request.auth.token.email == 'fastapk78@gmail.com' ||
-        request.auth.token.admin == true
-      );
+      return signedIn()
+        && (
+          request.auth.token.admin == true ||
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
     }
 
     function activeSubscription(uid) {
@@ -25,6 +26,11 @@ service cloud.firestore {
     }
 
     // ملفات الطلاب: الطالب يرى ملفه، والمشرف يرى ويدير جميع الملفات.
+    match /admins/{uid} {
+      allow read: if isOwner(uid);
+      allow write: if false;
+    }
+
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
       allow create, update: if isOwner(uid) || isAdmin();

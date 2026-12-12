@@ -1,18 +1,40 @@
 rules_version = '2';
+
 service firebase.storage {
   match /b/{bucket}/o {
-    match /courses/{allPaths=**} {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && (
+          request.auth.token.admin == true ||
+          firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+        );
+    }
+    function activeSubscription() {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/subscriptions/$(request.auth.uid))
+        && firestore.get(/databases/(default)/documents/subscriptions/$(request.auth.uid)).data.status == 'active'
+        && firestore.get(/databases/(default)/documents/subscriptions/$(request.auth.uid)).data.endsAt >= request.time;
+    }
+
+    match /courses/{courseId}/public/{fileName} {
       allow read: if true;
-      allow write: if request.auth != null
-        && (request.auth.token.admin == true || request.auth.token.email == 'admin@knooz.tibb');
+      allow write: if isAdmin()
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
     }
-    match /materials/{allPaths=**} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null
-        && (request.auth.token.admin == true || request.auth.token.email == 'admin@knooz.tibb');
+
+    match /courses/{courseId}/protected/{fileName} {
+      allow read: if isAdmin() || activeSubscription();
+      allow write: if isAdmin()
+        && request.resource.size < 25 * 1024 * 1024
+        && request.resource.contentType.matches('application/pdf|image/.*|video/.*');
     }
+
     match /users/{uid}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if isAdmin() || (signedIn() && request.auth.uid == uid);
     }
+
+    match /{allPaths=**} { allow read, write: if false; }
   }
 }
