@@ -4,8 +4,9 @@ import { friendlyAuthError, logOut, resetPassword, signIn, type AppUser } from '
 
 type Props = { onBack: () => void; onSuccess: (user: AppUser) => void };
 
+// bg-white / text-ink are remapped by the dark-theme rules in index.css, so inputs stay readable in both themes.
 const inputClass =
-  'w-full rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-teal focus:bg-white focus:ring-4 focus:ring-teal/15';
+  'w-full rounded-xl border border-[#e4eef0] bg-white p-3.5 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-teal focus:ring-4 focus:ring-teal/15';
 
 export default function AdminAuthGate({ onBack, onSuccess }: Props) {
   const [email, setEmail] = useState('');
@@ -58,14 +59,14 @@ export default function AdminAuthGate({ onBack, onSuccess }: Props) {
           <p className="relative mt-2 text-xs leading-6 text-white/80">منطقة محمية — هذه الصفحة مخصصة لحساب المشرف فقط.</p>
         </header>
 
-        <form onSubmit={submit} className="space-y-5 p-6 md:p-8" noValidate={false}>
+        <form onSubmit={submit} className="space-y-5 p-6 md:p-8">
           <label className="block">
-            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700"><Mail size={15} />البريد الإلكتروني للمشرف</span>
+            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink"><Mail size={15} />البريد الإلكتروني للمشرف</span>
             <input required type="email" autoComplete="username" inputMode="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@example.com" className={inputClass} />
           </label>
 
           <label className="block">
-            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700"><KeyRound size={15} />كلمة مرور المشرف</span>
+            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-ink"><KeyRound size={15} />كلمة مرور المشرف</span>
             <div className="relative">
               <input required minLength={6} type={show ? 'text' : 'password'} autoComplete="current-password" dir="ltr" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="أدخل كلمة المرور" className={`${inputClass} pl-11`} />
               <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} className="absolute left-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 transition hover:text-teal">
@@ -82,9 +83,9 @@ export default function AdminAuthGate({ onBack, onSuccess }: Props) {
             تسجيل دخول المشرف
           </button>
 
-          <div className="flex items-center justify-between border-t border-slate-100 pt-4">
+          <div className="flex items-center justify-between border-t border-[#e4eef0] pt-4">
             <button type="button" onClick={forgot} className="text-xs font-bold text-teal hover:underline">نسيت كلمة المرور؟</button>
-            <button type="button" onClick={onBack} className="flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-slate-700"><ArrowLeft size={15} />العودة للتطبيق</button>
+            <button type="button" onClick={onBack} className="flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-teal"><ArrowLeft size={15} />العودة للتطبيق</button>
           </div>
         </form>
       </div>
