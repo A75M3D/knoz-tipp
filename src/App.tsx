@@ -1,4 +1,4 @@
-import { Component, useEffect, useMemo, useRef, useState, type ElementType, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementType, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, Bell, BookOpen, CheckCircle2, ChevronLeft, Crown, CreditCard, Download, FileText, Info, RefreshCw, Home, KeyRound, Languages, LayoutGrid, LockKeyhole, LogIn, LogOut, Medal, Moon, Play, Search, Settings, Stethoscope, Sun, Trophy, UserRound, X, Zap, GraduationCap, MessageCircle } from 'lucide-react';
 import { mockQuizzes, mockSubjects, type Subject, type CourseLecture } from './lib/data';
 import { getLocalProgress, saveLocalProgress } from './lib/db';
@@ -20,6 +20,7 @@ function SubjectVisual({ subject, large = false }: { subject: Subject; large?: b
 function AppContent() {
   const { t } = useI18n();
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('admin') === '1' ? 'admin' : 'home');
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [view]);
   const [freeQuiz, setFreeQuiz] = useState(false); const [installPrompt, setInstallPrompt] = useState<any>(null); const [showInstallButton, setShowInstallButton] = useState(false); const [refreshing, setRefreshing] = useState(false); const [updateError, setUpdateError] = useState<string | null>(null); const updateInProgress = useRef(false); const [showUpdateNotice, setShowUpdateNotice] = useState(() => Boolean((window as any).__knoozUpdateAvailable)); const [loading, setLoading] = useState(true); const [coursesError, setCoursesError] = useState<string | null>(null); const [coursesRetry, setCoursesRetry] = useState(0); const [filter, setFilter] = useState('الكل'); const [search, setSearch] = useState(''); const [modal, setModal] = useState<'quiz' | Subject | null>(null); const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null); const toastTimer = useRef<number | null>(null); const [progress, setProgress] = useState({ completed: 0, streak: 0 }); const [subjects, setSubjects] = useState<Subject[]>([]); const [leaders, setLeaders] = useState<LevelLeader[]>([]); const [authUser, setAuthUser] = useState<AppUser | null>(() => getStoredUser()); const [showAuth, setShowAuth] = useState(false);
   const [invoice, setInvoice] = useState<SubscriptionInvoice | null>(() => readInvoice(getStoredUser()?.uid ?? 'demo-student'));
   const [requests, setRequests] = useState<SubscriptionRequest[]>(() => readRequests());

@@ -14,7 +14,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 
 /* Knooz Tibb visual system — soft glass, teal depth and gold accents */
 :root{--k-teal:#087f8c;--k-deep:#075665;--k-gold:#d6a72b;--k-line:#dcefee;--k-shadow:0 18px 55px rgba(8,127,140,.11)}
-html{scroll-behavior:smooth}
 body{background:radial-gradient(circle at 8% 12%,rgba(231,246,243,.85),transparent 28%),radial-gradient(circle at 92% 32%,rgba(255,244,210,.55),transparent 24%),#f7fbfb}
 body:before,body:after{content:"";position:fixed;z-index:-1;pointer-events:none;border-radius:999px;filter:blur(2px);opacity:.5}
 body:before{width:240px;height:240px;right:-110px;top:22%;background:linear-gradient(135deg,#dff4f1,#fff4d3)}
@@ -24,10 +23,8 @@ body:after{width:190px;height:190px;left:-90px;bottom:18%;background:linear-grad
 .app-header button:first-child{transition:transform .25s ease}
 .app-header button:first-child:hover{transform:translateY(-2px)}
 .app-header img{box-shadow:0 6px 18px rgba(8,127,140,.14);background:#fff;padding:3px}
-.auth-inspired-hero{animation:auth-in .6s ease-out both;box-shadow:0 20px 60px rgba(8,127,140,.12),inset 0 1px 0 rgba(255,255,255,.8)!important}
-.auth-inspired-hero:before{content:"";position:absolute;right:-70px;top:-90px;width:260px;height:260px;border:1px dashed rgba(8,127,140,.18);border-radius:50%;animation:spin 18s linear infinite}
-main>section{animation:section-rise .55s ease-out both}
-main>section:nth-child(2){animation-delay:.06s}main>section:nth-child(3){animation-delay:.12s}
+.auth-inspired-hero{box-shadow:0 20px 60px rgba(8,127,140,.12),inset 0 1px 0 rgba(255,255,255,.8)!important}
+.auth-inspired-hero:before{content:"";position:absolute;right:-70px;top:-90px;width:260px;height:260px;border:1px dashed rgba(8,127,140,.18);border-radius:50%;}
 main section[class*="rounded-2xl"],main section[class*="rounded-3xl"]{box-shadow:var(--k-shadow)}
 main .bg-white{box-shadow:0 12px 34px rgba(12,91,103,.06);transition:box-shadow .25s ease,transform .25s ease}
 main .bg-white:hover{box-shadow:0 18px 42px rgba(12,91,103,.1)}
@@ -41,5 +38,4 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 .app-nav button{border-radius:18px;padding:8px 13px;min-width:62px}
 .app-nav button[aria-current="page"]{background:linear-gradient(135deg,#087f8c,#075665);color:#fff!important;box-shadow:0 7px 16px rgba(8,127,140,.24)}
 .app-nav button[aria-current="page"] svg{filter:drop-shadow(0 2px 2px rgba(0,0,0,.12))}
-@keyframes section-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 @media (max-width:640px){.app-header{padding-top:env(safe-area-inset-top)}.app-header>div{height:70px}.app-header span small{display:none}.app-header button:last-child span{display:none}.app-header button:last-child{padding:10px}.auth-inspired-hero{margin-top:1rem;padding:1.35rem!important}.auth-inspired-hero:after{right:12%;top:14px}.app-nav{width:calc(100% - 18px)!important;height:68px!important}.app-nav button{min-width:52px;padding:7px 8px}.app-nav button span{font-size:9px}}
