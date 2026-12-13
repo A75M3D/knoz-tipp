@@ -103,3 +103,9 @@ export async function resetPassword(email: string) {
   if (!email.trim()) throw new Error('اكتب البريد الإلكتروني أولاً.');
   await sendPasswordResetEmail(auth, email.trim().toLowerCase());
 }
+
+export async function updateUserPhoto(photoUrl: string) {
+  if (!auth?.currentUser || !db || !firebaseEnabled) throw new Error('يجب تسجيل الدخول قبل رفع صورة البروفايل.');
+  await updateProfile(auth.currentUser, { photoURL: photoUrl });
+  await setDoc(doc(db, 'users', auth.currentUser.uid), { photoUrl, updatedAt: new Date().toISOString() }, { merge: true });
+}
