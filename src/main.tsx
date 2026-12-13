@@ -6,9 +6,8 @@ import './index.css';
 import { reportError } from './lib/monitoring';
 
 // ملاحظة ثابتة: أي نسخة جديدة أو تغيير في قيم SW يجب أن يظهر فوراً للمستخدم.
-// لا نعتمد على إعادة فتح التطبيق: نطلب update()، نفعّل العامل المنتظر، نمسح كل
-// كاشات Workbox الخاصة بالتطبيق، ثم تعيد الواجهة التحميل بعنوان غير مخزّن
-// (انظر refreshApp في App.tsx) مع إبقاء localStorage وIndexedDB كما هما.
+// تُبقي النسخة الجديدة منتظرة إلى أن يوافق المستخدم على التحديث الإجباري.
+// تحديث الكاشات القديمة المتوافقة مسؤولية Workbox، ولا نمسح Cache Storage يدوياً.
 let updatePrompted = false;
 let currentRegistration: ServiceWorkerRegistration | undefined;
 const announceUpdate = () => {
