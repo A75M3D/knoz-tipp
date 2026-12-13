@@ -20,7 +20,7 @@ function SubjectVisual({ subject, large = false }: { subject: Subject; large?: b
 function AppContent() {
   const { t } = useI18n();
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('admin') === '1' ? 'admin' : 'home');
-  const [freeQuiz, setFreeQuiz] = useState(false); const [installPrompt, setInstallPrompt] = useState<any>(null); const [showInstallButton, setShowInstallButton] = useState(false); const [refreshing, setRefreshing] = useState(false); const [showUpdateNotice, setShowUpdateNotice] = useState(false); const [loading, setLoading] = useState(true); const [filter, setFilter] = useState('الكل'); const [search, setSearch] = useState(''); const [modal, setModal] = useState<'quiz' | Subject | null>(null); const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null); const toastTimer = useRef<number | null>(null); const [progress, setProgress] = useState({ completed: 0, streak: 0 }); const [subjects, setSubjects] = useState<Subject[]>([]); const [leaders, setLeaders] = useState<LevelLeader[]>([]); const [authUser, setAuthUser] = useState<AppUser | null>(() => getStoredUser()); const [showAuth, setShowAuth] = useState(false);
+  const [freeQuiz, setFreeQuiz] = useState(false); const [installPrompt, setInstallPrompt] = useState<any>(null); const [showInstallButton, setShowInstallButton] = useState(false); const [refreshing, setRefreshing] = useState(false); const [showUpdateNotice, setShowUpdateNotice] = useState(() => Boolean((window as any).__knoozUpdateAvailable)); const [loading, setLoading] = useState(true); const [filter, setFilter] = useState('الكل'); const [search, setSearch] = useState(''); const [modal, setModal] = useState<'quiz' | Subject | null>(null); const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null); const toastTimer = useRef<number | null>(null); const [progress, setProgress] = useState({ completed: 0, streak: 0 }); const [subjects, setSubjects] = useState<Subject[]>([]); const [leaders, setLeaders] = useState<LevelLeader[]>([]); const [authUser, setAuthUser] = useState<AppUser | null>(() => getStoredUser()); const [showAuth, setShowAuth] = useState(false);
   const [invoice, setInvoice] = useState<SubscriptionInvoice | null>(() => readInvoice(getStoredUser()?.uid ?? 'demo-student'));
   const [requests, setRequests] = useState<SubscriptionRequest[]>(() => readRequests());
   const [scores, setScores] = useState<Record<string, number[]>>(() => { try { return JSON.parse(localStorage.getItem('knooz-exam-scores') || '{}'); } catch { return {}; } });
@@ -30,11 +30,31 @@ function AppContent() {
   useEffect(() => observeAuth(setAuthUser), []);
   useEffect(() => { setMonitoringUser(authUser); }, [authUser]);
   useEffect(() => { if (view === 'profile' && !authUser) { console.warn('[KNOOZ_NAVIGATION_GUARD] profile requested without an authenticated user; returning safely to home.'); setView('home'); setShowAuth(true); } }, [view, authUser]);
-  useEffect(() => { const handler = (event: Event) => { event.preventDefault(); setInstallPrompt(event); setShowInstallButton(true); }; const installed = () => { localStorage.setItem('knooz-installed', 'true'); setInstallPrompt(null); setShowInstallButton(false); }; const updateAvailable = () => { setShowUpdateNotice(true); window.setTimeout(() => setShowUpdateNotice(false), 10000); }; window.addEventListener('beforeinstallprompt', handler); window.addEventListener('appinstalled', installed); window.addEventListener('knooz:pwa-update', updateAvailable); return () => { window.removeEventListener('beforeinstallprompt', handler); window.removeEventListener('appinstalled', installed); window.removeEventListener('knooz:pwa-update', updateAvailable); }; }, []);
+  useEffect(() => { const handler = (event: Event) => { event.preventDefault(); setInstallPrompt(event); setShowInstallButton(true); }; const installed = () => { localStorage.setItem('knooz-installed', 'true'); setInstallPrompt(null); setShowInstallButton(false); }; const updateAvailable = () => setShowUpdateNotice(true); window.addEventListener('beforeinstallprompt', handler); window.addEventListener('appinstalled', installed); window.addEventListener('knooz:pwa-update', updateAvailable); return () => { window.removeEventListener('beforeinstallprompt', handler); window.removeEventListener('appinstalled', installed); window.removeEventListener('knooz:pwa-update', updateAvailable); }; }, []);
   useEffect(() => { if (authUser?.academicLevel) setFilter(`المستوى ${authUser.academicLevel}`); }, [authUser?.academicLevel]);
   useEffect(() => { let cancelled = false; const loadSubscription = async () => { setInvoice(readInvoice(uid)); if (authUser?.uid) { try { const remote = await getStudentSubscription(authUser.uid); if (!cancelled && remote?.endsAt) setInvoice({ id: String(remote.invoiceNumber || authUser.uid), invoiceNumber: String(remote.invoiceNumber || 'KNOZ'), studentId: authUser.uid, studentName: authUser.name, planMonths: Number(remote.planMonths || 1), amount: Number(remote.amount || 0), currency: String(remote.currency || 'SDG'), issuedAt: String(remote.updatedAt || new Date().toISOString()), startsAt: String(remote.startsAt), endsAt: String(remote.endsAt), status: remote.status === 'active' ? 'paid' : 'expired' }); } catch { /* الاشتراك المحلي يظل متاحاً عند تعذر الاتصال */ } } }; loadSubscription(); const timer = window.setInterval(loadSubscription, 30000); return () => { cancelled = true; window.clearInterval(timer); }; }, [uid, authUser?.uid, authUser?.name]);
   const notify = (message: string, type: 'success' | 'error' | 'info' = 'success') => { if (toastTimer.current) window.clearTimeout(toastTimer.current); setToast({ message, type }); toastTimer.current = window.setTimeout(() => setToast(null), 3600); };
-  const refreshApp = async () => { setShowUpdateNotice(false); setRefreshing(true); try { const update = (window as any).__knoozUpdateSW; if (typeof update === 'function') { await Promise.resolve(update(true)); } } catch { /* سيتم تطبيق التحديث في إعادة التحميل حتى عند تعذر تحديث عامل الخدمة */ } finally { window.location.reload(); } };
+  const refreshApp = async () => {
+    setRefreshing(true);
+    try {
+      const registration = (window as any).__knoozPwaRegistration?.() as ServiceWorkerRegistration | undefined;
+      const controllerChanged = new Promise<void>(resolve => {
+        if (!navigator.serviceWorker) return resolve();
+        const timeout = window.setTimeout(resolve, 5000);
+        navigator.serviceWorker.addEventListener('controllerchange', () => { window.clearTimeout(timeout); resolve(); }, { once: true });
+      });
+      if (registration) {
+        await registration.update();
+        if (registration.waiting) registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        await controllerChanged;
+      }
+      const cacheKeys = await window.caches?.keys?.() || [];
+      await Promise.all(cacheKeys.map(key => window.caches.delete(key)));
+    } catch { /* إعادة التحميل أدناه هي مسار الاستعادة الأخير */ }
+    const url = new URL(window.location.href);
+    url.searchParams.set('__knooz_update', String(Date.now()));
+    window.location.replace(url.toString());
+  };
   const installApp = async () => { setShowInstallButton(false); if (installPrompt) { try { await installPrompt.prompt(); const choice = await installPrompt.userChoice; if (choice?.outcome === 'accepted') localStorage.setItem('knooz-installed', 'true'); } finally { setInstallPrompt(null); } } else notify('من قائمة المتصفح اختر إضافة إلى الشاشة الرئيسية أو تثبيت التطبيق.'); };
   const openSubject = (subject: Subject) => { setFreeQuiz(false); setModal(subject); };
   const filtered = useMemo(() => subjects.filter(s => (filter === 'الكل' || s.name === filter || filter === `المستوى ${s.academicLevel}`) && (!search || `${s.name} ${s.en}`.toLowerCase().includes(search.toLowerCase()))), [subjects, filter, search]);

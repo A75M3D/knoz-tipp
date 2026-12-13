@@ -5,20 +5,40 @@ import App from './App';
 import './index.css';
 import { reportError } from './lib/monitoring';
 
+// ملاحظة ثابتة: أي نسخة جديدة أو تغيير في قيم SW يجب أن يظهر فوراً للمستخدم.
+// لا نعتمد على إعادة فتح التطبيق: نطلب update()، نفعّل العامل المنتظر، نمسح كل
+// Cache Storage، ثم تعيد الواجهة التحميل بعنوان غير مخزّن (انظر refreshApp في App.tsx).
 let updatePrompted = false;
-const announceUpdate = () => { if (updatePrompted) return; updatePrompted = true; window.dispatchEvent(new Event('knooz:pwa-update')); };
+let currentRegistration: ServiceWorkerRegistration | undefined;
+const announceUpdate = () => {
+  updatePrompted = true;
+  (window as any).__knoozUpdateAvailable = true;
+  window.setTimeout(() => window.dispatchEvent(new Event('knooz:pwa-update')), 0);
+};
 const updateSW = registerSW({
   immediate: true,
   onNeedRefresh() { announceUpdate(); },
   onRegisteredSW(_swUrl, registration) {
     if (!registration) return;
-    if (registration.waiting) announceUpdate();
-    window.setInterval(async () => {
+    currentRegistration = registration;
+    const checkForUpdate = async () => {
       try { await registration.update(); if (registration.waiting) announceUpdate(); } catch { /* الشبكة غير متاحة؛ سيعاد الفحص لاحقاً */ }
-    }, 30_000);
+    };
+    if (registration.waiting) announceUpdate();
+    registration.addEventListener('updatefound', () => {
+      const installing = registration.installing;
+      installing?.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && navigator.serviceWorker.controller) announceUpdate();
+      });
+    });
+    void checkForUpdate();
+    window.setInterval(checkForUpdate, 30_000);
+    window.addEventListener('focus', checkForUpdate);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void checkForUpdate(); });
   },
 });
 (window as any).__knoozUpdateSW = updateSW;
+(window as any).__knoozPwaRegistration = () => currentRegistration;
 
 class AppErrorBoundary extends React.Component<React.PropsWithChildren, { hasError: boolean }> {
   state = { hasError: false };
