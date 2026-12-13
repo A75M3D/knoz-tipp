@@ -10,6 +10,7 @@ import { changePassword, getStoredUser, logOut, observeAuth, updateUserPhoto, ty
 import { uploadImage } from './lib/imagekit';
 import { useI18n, LanguageProvider } from './lib/i18n';
 import { formatDate, isSubscriptionActive, makeInvoice, readInvoice, readRequests, saveRequests, type SubscriptionInvoice, type SubscriptionRequest } from './lib/subscription';
+import { reportError, setMonitoringUser } from './lib/monitoring';
 
 type View = 'home' | 'courses' | 'quizzes' | 'learning' | 'profile' | 'admin' | 'admin-panel';
 const logo = `${import.meta.env.BASE_URL}icons/file_00000000b41c82109de7acb1d59ebf31.png`;
@@ -27,6 +28,7 @@ function AppContent() {
   const subscribed = isSubscriptionActive(invoice);
   useEffect(() => { getLocalProgress().then(p => setProgress(p)); Promise.all([getCourses().catch(() => []), getLevelLeaders().catch(() => [])]).then(([courses, topStudents]) => { setSubjects(courses); setLeaders(topStudents); }).finally(() => setLoading(false)); }, []);
   useEffect(() => observeAuth(setAuthUser), []);
+  useEffect(() => { setMonitoringUser(authUser); }, [authUser]);
   useEffect(() => { if (view === 'profile' && !authUser) { console.warn('[KNOOZ_NAVIGATION_GUARD] profile requested without an authenticated user; returning safely to home.'); setView('home'); setShowAuth(true); } }, [view, authUser]);
   useEffect(() => { const handler = (event: Event) => { event.preventDefault(); setInstallPrompt(event); setShowInstallButton(true); }; const installed = () => { localStorage.setItem('knooz-installed', 'true'); setInstallPrompt(null); setShowInstallButton(false); }; const updateAvailable = () => { setShowUpdateNotice(true); window.setTimeout(() => setShowUpdateNotice(false), 10000); }; window.addEventListener('beforeinstallprompt', handler); window.addEventListener('appinstalled', installed); window.addEventListener('knooz:pwa-update', updateAvailable); return () => { window.removeEventListener('beforeinstallprompt', handler); window.removeEventListener('appinstalled', installed); window.removeEventListener('knooz:pwa-update', updateAvailable); }; }, []);
   useEffect(() => { if (authUser?.academicLevel) setFilter(`المستوى ${authUser.academicLevel}`); }, [authUser?.academicLevel]);
@@ -63,12 +65,12 @@ export default function App() { return <LanguageProvider><AppContent /></Languag
 class NavigationGuard extends Component<{ view: View; onHome: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  componentDidCatch(error: Error, info: ErrorInfo) { console.error('[KNOOZ_NAVIGATION_GUARD] page render failed', { error, info, view: this.props.view }); }
+  componentDidCatch(error: Error, info: ErrorInfo) { console.error('[KNOOZ_NAVIGATION_GUARD] page render failed', { error, info, view: this.props.view }); reportError(error, { boundary: 'navigation', view: this.props.view, componentStack: info.componentStack || 'unknown' }); }
   render() { return this.state.failed ? <SafeNavigationFallback onHome={() => { this.setState({ failed: false }); this.props.onHome(); }} /> : this.props.children; }
 }
 type ProfileProps = Parameters<typeof Profile>[0];
 function ProfileSafe(props: ProfileProps) { return <ProfileErrorBoundary><Profile {...props} /></ProfileErrorBoundary>; }
-class ProfileErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> { state = { failed: false }; static getDerivedStateFromError() { return { failed: true }; } componentDidCatch(error: Error) { console.error('[KNOOZ_NAVIGATION_GUARD] profile page failed', error); } render() { return this.state.failed ? <SafeNavigationFallback onHome={() => this.setState({ failed: false })} /> : this.props.children; } }
+class ProfileErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> { state = { failed: false }; static getDerivedStateFromError() { return { failed: true }; } componentDidCatch(error: Error) { console.error('[KNOOZ_NAVIGATION_GUARD] profile page failed', error); reportError(error, { boundary: 'profile' }); } render() { return this.state.failed ? <SafeNavigationFallback onHome={() => this.setState({ failed: false })} /> : this.props.children; } }
 function SafeNavigationFallback({ onHome }: { onHome: () => void }) { return <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-8 text-center shadow-soft"><div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#b17b0b]"><RefreshCw size={28}/></div><h2 className="mt-5 font-display text-xl text-deep">تعذر فتح هذا القسم مؤقتاً</h2><p className="mt-2 text-sm leading-7 text-slate-500">لم نعرض شاشة بيضاء. يمكنك العودة للرئيسية والمحاولة مرة أخرى بأمان.</p><button onClick={onHome} className="mt-5 rounded-xl bg-teal px-6 py-3 text-sm font-bold text-white">العودة للرئيسية</button></section>; }
 function NotificationCard({ message, onClose }: { message: string; onClose: () => void }) { return <div className="fixed left-1/2 top-24 z-50 flex w-[min(92vw,420px)] -translate-x-1/2 items-start gap-3 rounded-2xl border border-[#b7deda] bg-white/95 p-4 text-right shadow-[0_16px_45px_rgba(7,86,101,.2)] backdrop-blur" role="alert"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-mint text-teal"><Bell size={17}/></span><div className="min-w-0 flex-1"><b className="block text-xs text-deep">إشعار منصة كنوز طب</b><p className="mt-1 text-xs leading-6 text-slate-600">{message}</p></div><button aria-label="إغلاق الإشعار" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><X size={16}/></button></div>; }
 function SectionTitle({ kicker, title, action, onAction }: { kicker:string; title:string; action?:string; onAction?:()=>void }) { return <div className="mb-4 flex items-end justify-between"><div><span className="text-xs font-bold text-teal">{kicker}</span><h2 className="mt-1 font-display text-xl md:text-2xl">{title}</h2></div>{action && <button onClick={onAction} className="text-xs font-bold text-teal">{action} ←</button>}</div> }

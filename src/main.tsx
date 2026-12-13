@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import './index.css';
+import { reportError } from './lib/monitoring';
 
 let updatePrompted = false;
 const announceUpdate = () => { if (updatePrompted) return; updatePrompted = true; window.dispatchEvent(new Event('knooz:pwa-update')); };
@@ -22,7 +23,7 @@ const updateSW = registerSW({
 class AppErrorBoundary extends React.Component<React.PropsWithChildren, { hasError: boolean }> {
   state = { hasError: false };
   static getDerivedStateFromError() { return { hasError: true }; }
-  componentDidCatch(error: Error) { console.error('Knooz Tibb UI error:', error); }
+  componentDidCatch(error: Error, info: React.ErrorInfo) { console.error('Knooz Tibb UI error:', error); reportError(error, { boundary: 'root', componentStack: info.componentStack || 'unknown' }); }
   recover = async () => {
     try {
       const registrations = await navigator.serviceWorker?.getRegistrations?.() || [];
