@@ -54,5 +54,6 @@ https://a75m3d.github.io/knoz-tip/D.html
 - حفظ نتيجة الطالب والتقدم كرقم عادي في Firestore عند تفعيل Firebase.
 
 ## Firebase
+#Eng.Ahmed_Abdoelkreem👻
 
 انسخ `.env.example` إلى `.env.local` وأضف قيم Firebase عند جاهزية المشروع. التطبيق يعمل بالبيانات التجريبية إذا لم توجد القيم.
