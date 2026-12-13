@@ -39,6 +39,7 @@ function AppContent() {
     return () => { cancelled = true; };
   }, [coursesRetry]);
   useEffect(() => observeAuth(setAuthUser), []);
+  useEffect(() => { if (authUser && showAuth) { setShowAuth(false); setView('profile'); } }, [authUser, showAuth]);
   useEffect(() => { setMonitoringUser(authUser); }, [authUser]);
   useEffect(() => { if (view === 'profile' && !authUser) { console.warn('[KNOOZ_NAVIGATION_GUARD] profile requested without an authenticated user; returning safely to home.'); setView('home'); setShowAuth(true); } }, [view, authUser]);
   useEffect(() => { const handler = (event: Event) => { event.preventDefault(); setInstallPrompt(event); setShowInstallButton(true); }; const installed = () => { localStorage.setItem('knooz-installed', 'true'); setInstallPrompt(null); setShowInstallButton(false); }; const updateAvailable = () => setShowUpdateNotice(true); window.addEventListener('beforeinstallprompt', handler); window.addEventListener('appinstalled', installed); window.addEventListener('knooz:pwa-update', updateAvailable); return () => { window.removeEventListener('beforeinstallprompt', handler); window.removeEventListener('appinstalled', installed); window.removeEventListener('knooz:pwa-update', updateAvailable); }; }, []);
