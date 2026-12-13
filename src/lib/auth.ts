@@ -2,17 +2,19 @@ import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, auth, firebaseEnabled } from './firebase';
 import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, type User } from 'firebase/auth';
 
-export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; isAdmin: boolean; academicLevel?: number };
+export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; isAdmin: boolean; blocked?: boolean; academicLevel?: number };
 
 const ADMIN_EMAIL = 'fastapk78@gmail.com';
 
 async function mapUser(user: User): Promise<AppUser> {
   const token = await user.getIdTokenResult();
   let academicLevel: number | undefined;
+  let blocked = false;
   const isAdmin = Boolean(token.claims.admin) || user.email?.toLowerCase() === ADMIN_EMAIL;
   if (db) {
     const profile = await getDoc(doc(db, 'users', user.uid));
     academicLevel = Number(profile.data()?.academicLevel || 0) || undefined;
+    blocked = Boolean(profile.data()?.blocked);
   }
   return {
     uid: user.uid,
@@ -20,6 +22,7 @@ async function mapUser(user: User): Promise<AppUser> {
     name: user.displayName ?? user.email?.split('@')[0] ?? 'طالب',
     photoUrl: user.photoURL ?? undefined,
     isAdmin,
+    blocked,
     academicLevel,
   };
 }
@@ -30,6 +33,10 @@ export async function signIn(email: string, password: string): Promise<AppUser> 
   if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن تسجيل الدخول.');
   const result = await signInWithEmailAndPassword(auth, normalizedEmail, password);
   const appUser = await mapUser(result.user);
+  if (appUser.blocked && !appUser.isAdmin) {
+    await signOut(auth);
+    throw new Error('تم حظر هذا الحساب من إدارة المنصة. تواصل مع الإدارة.');
+  }
   if (!result.user.emailVerified && !appUser.isAdmin) {
     try { await sendEmailVerification(result.user); } catch { /* يمكن إعادة الإرسال لاحقاً من شاشة التحقق */ }
     await signOut(auth);
