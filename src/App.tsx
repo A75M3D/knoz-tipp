@@ -21,6 +21,17 @@ function AppContent() {
   const { t } = useI18n();
   const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('admin') === '1' ? 'admin' : 'home');
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [view]);
+  useEffect(() => {
+    const app = document.querySelector('.app-shell');
+    const isEditable = (target: EventTarget | null) => target instanceof HTMLElement && Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-copy-allowed="true"]'));
+    const protectContent = (event: Event) => {
+      if (!(event.target instanceof Node) || !app?.contains(event.target) || isEditable(event.target)) return;
+      event.preventDefault();
+    };
+    const protectedEvents = ['copy', 'cut', 'contextmenu', 'selectstart'] as const;
+    protectedEvents.forEach(type => document.addEventListener(type, protectContent, true));
+    return () => protectedEvents.forEach(type => document.removeEventListener(type, protectContent, true));
+  }, []);
   const [freeQuiz, setFreeQuiz] = useState(false); const [installPrompt, setInstallPrompt] = useState<any>(null); const [showInstallButton, setShowInstallButton] = useState(false); const [refreshing, setRefreshing] = useState(false); const [updateError, setUpdateError] = useState<string | null>(null); const updateInProgress = useRef(false); const [showUpdateNotice, setShowUpdateNotice] = useState(() => Boolean((window as any).__knoozUpdateAvailable)); const [loading, setLoading] = useState(true); const [coursesError, setCoursesError] = useState<string | null>(null); const [coursesRetry, setCoursesRetry] = useState(0); const [filter, setFilter] = useState('الكل'); const [search, setSearch] = useState(''); const [modal, setModal] = useState<'quiz' | Subject | null>(null); const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null); const toastTimer = useRef<number | null>(null); const [progress, setProgress] = useState({ completed: 0, streak: 0 }); const [subjects, setSubjects] = useState<Subject[]>([]); const [leaders, setLeaders] = useState<LevelLeader[]>([]); const [authUser, setAuthUser] = useState<AppUser | null>(() => getStoredUser()); const [showAuth, setShowAuth] = useState(false);
   const [invoice, setInvoice] = useState<SubscriptionInvoice | null>(() => readInvoice(getStoredUser()?.uid ?? 'demo-student'));
   const [requests, setRequests] = useState<SubscriptionRequest[]>(() => readRequests());
