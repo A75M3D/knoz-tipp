@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, limit, type DocumentData } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, limit, where, type DocumentData } from 'firebase/firestore';
 import { db, firebaseEnabled, storage } from './firebase';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import type { Subject } from './data';
@@ -32,10 +32,20 @@ export async function updateCourse(id: string, input: CourseAdminInput) { if (!d
 export async function deleteCourse(id: string) { if (!db || !firebaseEnabled) throw new Error('Firestore غير متاح حالياً.'); await deleteDoc(doc(db, 'courses', id)); return true; }
 export async function getCourses(): Promise<Subject[]> {
   if (!db || !firebaseEnabled) return [];
-  let snapshot;
-  try { snapshot = await getDocs(query(collection(db, 'courses'), orderBy('sortOrder', 'asc'))); }
-  catch { snapshot = await getDocs(collection(db, 'courses')); }
-  return snapshot.docs.map((item) => {
+  // القراءة العامة يجب أن تطابق شرط Firestore المنشور؛ query بلا where قد
+  // تفشل بالكامل عند وجود مستندات غير منشورة، ثم تخفي App.tsx الخطأ كبيانات وهمية.
+  // نقرأ الحقل القديم مرةً للتوافق مع السجلات السابقة، على أن يبقى published هو canonical.
+  const results = await Promise.allSettled([
+    getDocs(query(collection(db, 'courses'), where('published', '==', true))),
+    getDocs(query(collection(db, 'courses'), where('isPublished', '==', true))),
+  ]);
+  const snapshots = results.filter(result => result.status === 'fulfilled').map(result => result.value);
+  if (snapshots.length === 0) {
+    const failure = results.find(result => result.status === 'rejected');
+    throw failure?.reason instanceof Error ? failure.reason : new Error('تعذر تحميل الكورسات المنشورة من Firestore.');
+  }
+  const docs = new Map(snapshots.flatMap(snapshot => snapshot.docs).map(item => [item.id, item]));
+  return Array.from(docs.values()).map((item) => {
     const data = item.data() as Record<string, any>; const videos = Array.isArray(data.videos) ? data.videos : []; const pdfs = Array.isArray(data.pdfs) ? data.pdfs : [];
     return { id: String(data.courseId || item.id), videoUrl: String(data.videoUrl || videos[0]?.url || ''), name: String(data.title || data.name || 'كورس طبي'), en: String(data.titleEn || data.en || ''), lessons: Number(data.totalVideos || data.lessons || videos.length || 0), progress: 0, theme: String(data.theme || 'from-teal-600 to-sky-900'), icon: String(data.icon || '✚'), free: Boolean(data.isFree ?? data.free), academicLevel: Number(data.academicLevel || data.level || 1), imageUrl: data.imageUrl || undefined, lectures: videos.map((video: any, index: number) => ({ url: String(video.url || data.videoUrl || ''), title: String(video.title || `المحاضرة ${index + 1}`), duration: String(video.duration || '--:--') })), pdfs: pdfs.map((pdf: any) => ({ title: String(pdf.title || 'ملف PDF'), url: String(pdf.fileUrl || pdf.url || ''), meta: 'PDF • مادة تعليمية' })) };
   }).filter((course) => course.lessons > 0 || Boolean(course.pdfs?.length)).sort((a, b) => Number(a.academicLevel || 1) - Number(b.academicLevel || 1));

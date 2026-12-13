@@ -7,10 +7,12 @@ import { reportError } from './lib/monitoring';
 
 // ملاحظة ثابتة: أي نسخة جديدة أو تغيير في قيم SW يجب أن يظهر فوراً للمستخدم.
 // لا نعتمد على إعادة فتح التطبيق: نطلب update()، نفعّل العامل المنتظر، نمسح كل
-// Cache Storage، ثم تعيد الواجهة التحميل بعنوان غير مخزّن (انظر refreshApp في App.tsx).
+// كاشات Workbox الخاصة بالتطبيق، ثم تعيد الواجهة التحميل بعنوان غير مخزّن
+// (انظر refreshApp في App.tsx) مع إبقاء localStorage وIndexedDB كما هما.
 let updatePrompted = false;
 let currentRegistration: ServiceWorkerRegistration | undefined;
 const announceUpdate = () => {
+  if (updatePrompted) return;
   updatePrompted = true;
   (window as any).__knoozUpdateAvailable = true;
   window.setTimeout(() => window.dispatchEvent(new Event('knooz:pwa-update')), 0);

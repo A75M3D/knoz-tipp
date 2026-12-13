@@ -1,0 +1,38 @@
+# Deployment Runbook
+
+## Local verification
+
+```bash
+npm ci
+npm run build
+npx tsc --noEmit
+```
+
+افحص `git status` قبل commit، ولا ترفع ملفات `.env` أو credentials.
+
+## GitHub Pages
+
+`.github/workflows/deploy.yml` يبني من `main` ثم ينشر إلى GitHub Pages باستخدام `GITHUB_ACTIONS=true`. رابط Pages الحالي هو:
+
+`https://a75m3d.github.io/knoz-tipp/`
+
+## Vercel
+
+Vercel هو الإنتاج المقصود. يجب التحقق من لوحة Vercel من:
+
+- المستودع `A75M3D/knoz-tipp`.
+- الفرع الإنتاجي `main`.
+- Root Directory جذر المستودع.
+- Build Command: `npm run build`.
+- Output Directory: `dist`.
+- deployment يحمل آخر SHA من `main` وحالته Ready.
+
+وجود commit ناجح في GitHub Pages لا يثبت أن Vercel نشره. لا توجد في المستودع الحالي خطوة Vercel داخل GitHub Actions؛ أي إصلاح لهذا الربط يحتاج Vercel Dashboard أو أسرار `VERCEL_TOKEN` و`VERCEL_ORG_ID` و`VERCEL_PROJECT_ID` بإذن صريح.
+
+## Production verification
+
+بعد النشر افحص HTML وasset hashes و`/sw.js` و`/manifest.webmanifest` من رابط deployment الفريد، ثم افحص alias الإنتاج. قارن النتائج مع build المحلي، وتحقق من وجود `__knoozUpdateAvailable` و`__knoozPwaRegistration` في bundle.
+
+## Rollback
+
+أوقف الترويج للـdeployment الحالي من Vercel وأعد آخر deployment معروف Ready. لا تعكس قواعد Firebase أو بيانات الإنتاج تلقائيًا؛ تلك عملية منفصلة مع backup وموافقة.

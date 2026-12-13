@@ -19,6 +19,10 @@ npm run dev
 npm run build
 ```
 
+## الوثائق الهندسية
+
+قواعد التطوير الدائمة موجودة في [AI_DEVELOPMENT_RULES.md](./AI_DEVELOPMENT_RULES.md)، مع [ARCHITECTURE.md](./ARCHITECTURE.md) للمعمارية، و[DEPLOYMENT.md](./DEPLOYMENT.md) للنشر والتحقق، و[SECURITY.md](./SECURITY.md) للمخاطر الأمنية، و[CHANGELOG.md](./CHANGELOG.md) لسجل التغييرات.
+
 ## تسجيل الدخول
 
 واجهة الدخول والإنشاء موجودة داخل التطبيق. عند توفر Firebase تستخدم Firebase Authentication، وعند عدم توفره يعمل وضع تجريبي محلي لتجربة التدفق.
