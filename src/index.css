@@ -9,6 +9,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 
 @keyframes auth-in { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes upload-progress { 0% { transform: translateX(110%); opacity:.35; } 50% { opacity:1; } 100% { transform: translateX(-110%); opacity:.35; } }
 
 
 /* Knooz Tibb visual system — soft glass, teal depth and gold accents */

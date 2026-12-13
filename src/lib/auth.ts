@@ -2,18 +2,20 @@ import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, auth, firebaseEnabled } from './firebase';
 import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, type User } from 'firebase/auth';
 
-export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; isAdmin: boolean; blocked?: boolean; academicLevel?: number };
+export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; coverUrl?: string; isAdmin: boolean; blocked?: boolean; academicLevel?: number };
 
 const ADMIN_EMAIL = 'fastapk78@gmail.com';
 
 async function mapUser(user: User): Promise<AppUser> {
   const token = await user.getIdTokenResult();
   let academicLevel: number | undefined;
+  let coverUrl: string | undefined;
   let blocked = false;
   const isAdmin = Boolean(token.claims.admin) || user.email?.toLowerCase() === ADMIN_EMAIL;
   if (db) {
     const profile = await getDoc(doc(db, 'users', user.uid));
     academicLevel = Number(profile.data()?.academicLevel || 0) || undefined;
+    coverUrl = typeof profile.data()?.coverUrl === 'string' ? profile.data()?.coverUrl : undefined;
     blocked = Boolean(profile.data()?.blocked);
   }
   return {
@@ -21,6 +23,7 @@ async function mapUser(user: User): Promise<AppUser> {
     email: user.email ?? '',
     name: user.displayName ?? user.email?.split('@')[0] ?? 'طالب',
     photoUrl: user.photoURL ?? undefined,
+    coverUrl,
     isAdmin,
     blocked,
     academicLevel,
@@ -45,7 +48,7 @@ export async function signIn(email: string, password: string): Promise<AppUser> 
   return appUser;
 }
 
-export async function signUp(name: string, email: string, password: string, academicLevel = 1): Promise<AppUser> {
+export async function signUp(name: string, email: string, password: string, academicLevel = 1, photoUrl?: string, coverUrl?: string): Promise<AppUser> {
   const cleanName = name.trim();
   const normalizedEmail = email.trim().toLowerCase();
   if (cleanName.length < 2) throw new Error('اكتب الاسم الكامل.');
@@ -53,13 +56,15 @@ export async function signUp(name: string, email: string, password: string, acad
   if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن إنشاء الحساب.');
   const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
   try {
-    await updateProfile(result.user, { displayName: cleanName });
+    await updateProfile(result.user, { displayName: cleanName, ...(photoUrl ? { photoURL: photoUrl } : {}) });
     await sendEmailVerification(result.user);
     if (db) {
       await setDoc(doc(db, 'users', result.user.uid), {
         name: cleanName,
         email: normalizedEmail,
         academicLevel: Number(academicLevel),
+        ...(photoUrl ? { photoUrl } : {}),
+        ...(coverUrl ? { coverUrl } : {}),
         emailVerified: false,
         updatedAt: new Date().toISOString(),
       }, { merge: true });
