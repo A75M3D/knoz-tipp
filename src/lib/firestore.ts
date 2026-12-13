@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, limit, type DocumentData } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, limit, where, type DocumentData } from 'firebase/firestore';
 import { db, firebaseEnabled, storage } from './firebase';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import type { Subject } from './data';
@@ -30,17 +30,32 @@ function courseDocument(input: CourseAdminInput) { const videos = input.videoUrl
 export async function createCourse(input: CourseAdminInput) { if (!db || !firebaseEnabled) throw new Error('Firestore غير متاح حالياً.'); await addDoc(collection(db, 'courses'), { ...courseDocument(input), createdAt: new Date().toISOString() }); return true; }
 export async function updateCourse(id: string, input: CourseAdminInput) { if (!db || !firebaseEnabled) throw new Error('Firestore غير متاح حالياً.'); await updateDoc(doc(db, 'courses', id), courseDocument(input)); return true; }
 export async function deleteCourse(id: string) { if (!db || !firebaseEnabled) throw new Error('Firestore غير متاح حالياً.'); await deleteDoc(doc(db, 'courses', id)); return true; }
+/**
+ * قواعد Firestore (firestore.rules) تسمح بقراءة الكورس فقط إذا كان isPublished == true أو published == true.
+ * القواعد ليست فلتراً: أي استعلام على المجموعة كاملة بدون where يُرفض بـ permission-denied لغير المشرف.
+ * لذلك نستعلم بشرطين منفصلين (كل واحد يثبت أحد شرطي القاعدة) ثم ندمج النتائج ونرتب محلياً
+ * (بدون orderBy حتى لا نحتاج فهرساً مركباً). إذا فشل الاستعلامان معاً نرمي الخطأ الحقيقي
+ * ليظهر للمستخدم كحالة خطأ — ولا نعرض بيانات وهمية.
+ */
 export async function getCourses(): Promise<Subject[]> {
   if (!db || !firebaseEnabled) return [];
-  let snapshot;
-  try { snapshot = await getDocs(query(collection(db, 'courses'), orderBy('sortOrder', 'asc'))); }
-  catch { snapshot = await getDocs(collection(db, 'courses')); }
-  return snapshot.docs.map((item) => {
-    const data = item.data() as Record<string, any>; const videos = Array.isArray(data.videos) ? data.videos : []; const pdfs = Array.isArray(data.pdfs) ? data.pdfs : [];
-    return { id: String(data.courseId || item.id), videoUrl: String(data.videoUrl || videos[0]?.url || ''), name: String(data.title || data.name || 'كورس طبي'), en: String(data.titleEn || data.en || ''), lessons: Number(data.totalVideos || data.lessons || videos.length || 0), progress: 0, theme: String(data.theme || 'from-teal-600 to-sky-900'), icon: String(data.icon || '✚'), free: Boolean(data.isFree ?? data.free), academicLevel: Number(data.academicLevel || data.level || 1), imageUrl: data.imageUrl || undefined, lectures: videos.map((video: any, index: number) => ({ url: String(video.url || data.videoUrl || ''), title: String(video.title || `المحاضرة ${index + 1}`), duration: String(video.duration || '--:--') })), pdfs: pdfs.map((pdf: any) => ({ title: String(pdf.title || 'ملف PDF'), url: String(pdf.fileUrl || pdf.url || ''), meta: 'PDF • مادة تعليمية' })) };
+  const courses = collection(db, 'courses');
+  const [primary, legacy] = await Promise.allSettled([
+    getDocs(query(courses, where('isPublished', '==', true))),
+    getDocs(query(courses, where('published', '==', true))),
+  ]);
+  if (primary.status === 'rejected' && legacy.status === 'rejected') throw primary.reason;
+  const documents = new Map<string, DocumentData & { __id: string }>();
+  for (const result of [primary, legacy]) {
+    if (result.status !== 'fulfilled') continue;
+    result.value.docs.forEach((item) => { if (!documents.has(item.id)) documents.set(item.id, Object.assign({}, item.data(), { __id: item.id })); });
+  }
+  return Array.from(documents.values()).sort((a, b) => Number(a.sortOrder || 0) - Number(b.sortOrder || 0)).map((data) => {
+    const videos = Array.isArray(data.videos) ? data.videos : []; const pdfs = Array.isArray(data.pdfs) ? data.pdfs : [];
+    return { id: String(data.courseId || data.__id), videoUrl: String(data.videoUrl || videos[0]?.url || ''), name: String(data.title || data.name || 'كورس طبي'), en: String(data.titleEn || data.en || ''), lessons: Number(data.totalVideos || data.lessons || videos.length || 0), progress: 0, theme: String(data.theme || 'from-teal-600 to-sky-900'), icon: String(data.icon || '✚'), free: Boolean(data.isFree ?? data.free), academicLevel: Number(data.academicLevel || data.level || 1), imageUrl: data.imageUrl || undefined, lectures: videos.map((video: any, index: number) => ({ url: String(video.url || data.videoUrl || ''), title: String(video.title || `المحاضرة ${index + 1}`), duration: String(video.duration || '--:--') })), pdfs: pdfs.map((pdf: any) => ({ title: String(pdf.title || 'ملف PDF'), url: String(pdf.fileUrl || pdf.url || ''), meta: 'PDF • مادة تعليمية' })) };
   }).filter((course) => course.lessons > 0 || Boolean(course.pdfs?.length)).sort((a, b) => Number(a.academicLevel || 1) - Number(b.academicLevel || 1));
 }
-export async function createExam(input: ExamInput) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'exams'), { ...input, durationMinutes: Number(input.durationMinutes), questions: Number(input.questions), maxScore: Number(input.maxScore), createdAt: new Date().toISOString(), published: true }); return true; }
+export async function createExam(input: ExamInput) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'exams'), { ...input, durationMinutes: Number(input.durationMinutes), questions: Number(input.questions), maxScore: Number(input.maxScore), createdAt: new Date().toISOString(), published: true, isPublished: true }); return true; }
 export async function getPublishedExams(): Promise<ExamRecord[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(collection(db, 'exams')); return snapshot.docs.map(item => { const data = item.data() as Record<string, any>; return { id: item.id, title: String(data.title || 'امتحان'), subject: String(data.subject || ''), durationMinutes: Number(data.durationMinutes || 20), questions: Number(data.questions || data.items?.length || 0), maxScore: Number(data.maxScore || 100), items: Array.isArray(data.items) ? data.items : [], published: data.published !== false, createdAt: String(data.createdAt || '') }; }).filter(exam => exam.published && Boolean(exam.items?.length)); }
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(query(collection(db, 'leaderboard'), orderBy('progress', 'desc'), limit(10))); return snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<LeaderboardEntry, 'id'>) })); }
