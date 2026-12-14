@@ -36,7 +36,6 @@ function parseJson(text: string): { questions?: ExamQuestion[] } {
 
 export default async function handler(req: Request, res: Response) {
   if (req.method !== 'POST') return jsonResponse(res, 405, { error: 'Method not allowed.' });
-  if (!process.env.GEMINI_API_KEY) return jsonResponse(res, 503, { error: 'Gemini is not configured on Vercel yet.' });
 
   let identity;
   try {
@@ -45,6 +44,7 @@ export default async function handler(req: Request, res: Response) {
     const message = error instanceof Error ? error.message : 'Authentication failed.';
     return jsonResponse(res, message === 'Authentication required.' ? 401 : 403, { error: message });
   }
+  if (!process.env.GEMINI_API_KEY) return jsonResponse(res, 503, { error: 'Gemini is not configured on Vercel yet.' });
 
   const body = (req.body || {}) as Record<string, unknown>;
   const sourceText = typeof body.sourceText === 'string' ? body.sourceText.trim() : '';
