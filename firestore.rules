@@ -26,7 +26,18 @@ service cloud.firestore {
     // ملفات الطلاب: الطالب يرى ملفه، والمشرف يرى ويدير جميع الملفات.
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
-      allow create, update: if isOwner(uid) || isAdmin();
+      allow create: if isAdmin()
+        || (isOwner(uid)
+          && (!request.resource.data.keys().hasAny(['blocked']) || request.resource.data.blocked != true));
+      allow update: if isAdmin()
+        || (isOwner(uid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'photoUrl', 'coverUrl', 'academicLevel', 'emailVerified', 'updatedAt'
+          ])
+          && (!request.resource.data.keys().hasAny(['academicLevel'])
+            || (request.resource.data.academicLevel is number
+              && request.resource.data.academicLevel >= 1
+              && request.resource.data.academicLevel <= 6)));
       allow delete: if isAdmin();
     }
 
@@ -113,7 +124,12 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (signedIn() && resource.data.userId == request.auth.uid);
       allow create: if signedIn()
-        && request.resource.data.userId == request.auth.uid;
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.examId is string
+        && request.resource.data.examId.size() > 0
+        && request.resource.data.score is number
+        && request.resource.data.score >= 0
+        && request.resource.data.score <= 100;
       allow update, delete: if isAdmin();
     }
 

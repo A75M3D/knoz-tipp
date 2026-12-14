@@ -2,7 +2,8 @@ import { requireActiveSubscription, requireIdentity } from './_auth.js';
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown };
 type Response = { status: (code: number) => Response; json: (value: unknown) => void };
-type ExamQuestion = { text: string; options: string[]; correct: number; explanation: string; source?: string };
+type QuestionType = 'single' | 'multiple' | 'true-false';
+type ExamQuestion = { text: string; type: QuestionType; options: string[]; correct: number[]; explanation: string; source?: string };
 
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const MAX_SOURCE_CHARS = 180_000;
@@ -18,13 +19,20 @@ function parseJson(text: string): { questions?: ExamQuestion[] } {
   if (!Array.isArray(parsed.questions)) throw new Error('Gemini returned an invalid question set.');
   const questions = parsed.questions.map((item): ExamQuestion => {
     const value = item as Record<string, unknown>;
-    const options = Array.isArray(value.options) ? value.options.map(String) : [];
-    const correct = Number(value.correct);
-    if (!String(value.text || '').trim() || options.length !== 4 || !Number.isInteger(correct) || correct < 0 || correct > 3) {
+    const type = value.type === 'multiple' || value.type === 'true-false' ? value.type : 'single';
+    const options = Array.isArray(value.options) ? value.options.map(String).map(option => option.trim()).filter(Boolean) : [];
+    const correct = Array.isArray(value.correct) ? value.correct.map(Number) : [Number(value.correct)];
+    const expectedOptions = type === 'true-false' ? 2 : 4;
+    const validCorrect = (type === 'single' || type === 'true-false' ? correct.length === 1 : correct.length >= 2)
+      && correct.every(index => Number.isInteger(index) && index >= 0 && index < expectedOptions)
+      && new Set(correct).size === correct.length;
+    const validTrueFalse = type !== 'true-false' || (options[0] === 'صحيح' && options[1] === 'خطأ');
+    if (!String(value.text || '').trim() || options.length !== expectedOptions || !validCorrect || !validTrueFalse) {
       throw new Error('Gemini returned an invalid question.');
     }
     return {
       text: String(value.text).trim(),
+      type,
       options,
       correct,
       explanation: String(value.explanation || '').trim(),
@@ -50,6 +58,7 @@ export default async function handler(req: Request, res: Response) {
   const sourceText = typeof body.sourceText === 'string' ? body.sourceText.trim() : '';
   const requestedQuestions = Number(body.questionCount ?? 10);
   const mode = body.mode === 'admin' ? 'admin' : 'student';
+  const difficulty = body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'medium';
   if (!sourceText) return jsonResponse(res, 400, { error: 'PDF text is required.' });
   if (sourceText.length > MAX_SOURCE_CHARS) return jsonResponse(res, 413, { error: 'PDF text is too large.' });
   if (!Number.isInteger(requestedQuestions) || requestedQuestions < 1 || requestedQuestions > MAX_QUESTIONS) {
@@ -65,11 +74,11 @@ export default async function handler(req: Request, res: Response) {
   }
 
   const prompt = [
-    'You generate medically educational multiple-choice questions strictly from the supplied source text.',
+    'You generate medically educational questions strictly from the supplied source text.',
     'Do not use outside knowledge and do not invent unsupported facts.',
-    `Generate exactly ${requestedQuestions} distinct questions. Each question must have exactly four options and one correct option index from 0 to 3.`,
+    `Generate exactly ${requestedQuestions} distinct questions at ${difficulty} difficulty. Mix question types: single, multiple, and true-false. Single questions have exactly four options and one correct index. Multiple questions have exactly four options and an array of two or more correct indices. True-false questions have exactly two options ["صحيح","خطأ"] and one correct index.`,
     'Include a concise explanation grounded in the source and a page/section reference when present.',
-    'Return JSON only in this exact shape: {"questions":[{"text":"...","options":["...","...","...","..."],"correct":0,"explanation":"...","source":"..."}]}',
+    'Return JSON only in this exact shape: {"questions":[{"text":"...","type":"single|multiple|true-false","options":["..."],"correct":[0],"explanation":"...","source":"..."}]}',
     `SOURCE TEXT:\n${sourceText}`,
   ].join('\n\n');
 
@@ -83,7 +92,7 @@ export default async function handler(req: Request, res: Response) {
     if (!response.ok) return jsonResponse(res, response.status >= 500 ? 502 : response.status, { error: data.error?.message || 'Gemini request failed.' });
     const text = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
     const result = parseJson(text);
-    return jsonResponse(res, 200, { exam: result, generatedBy: MODEL, ownerUid: identity.uid, mode });
+    return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy: MODEL, ownerUid: identity.uid, mode });
   } catch (error) {
     return jsonResponse(res, 502, { error: error instanceof Error ? error.message : 'Could not generate the exam.' });
   }

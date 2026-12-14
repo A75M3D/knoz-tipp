@@ -1,16 +1,23 @@
 import { getCurrentUserIdToken } from './auth';
 
+export type QuestionType = 'single' | 'multiple' | 'true-false';
 export type GeneratedExamQuestion = {
   text: string;
+  type: QuestionType;
   options: string[];
-  correct: number;
+  correct: number[];
   explanation: string;
   source?: string;
 };
 
-export type GeneratedExam = { questions: GeneratedExamQuestion[] };
+export type GeneratedExam = { questions: GeneratedExamQuestion[]; difficulty?: 'easy' | 'medium' | 'hard' };
 
-export async function generateExamFromText(sourceText: string, questionCount: number, mode: 'student' | 'admin' = 'student'): Promise<GeneratedExam> {
+export async function generateExamFromText(
+  sourceText: string,
+  questionCount: number,
+  difficulty: 'easy' | 'medium' | 'hard' = 'medium',
+  mode: 'student' | 'admin' = 'student',
+): Promise<GeneratedExam> {
   const text = sourceText.trim();
   if (!text) throw new Error('لا يوجد نص قابل للتحليل من ملف PDF.');
   if (!Number.isInteger(questionCount) || questionCount < 1 || questionCount > 50) throw new Error('عدد الأسئلة يجب أن يكون بين 1 و50.');
@@ -18,7 +25,7 @@ export async function generateExamFromText(sourceText: string, questionCount: nu
   const response = await fetch('/api/generate-exam', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ sourceText: text, questionCount, mode }),
+    body: JSON.stringify({ sourceText: text, questionCount, difficulty, mode }),
   });
   const payload = await response.json() as { exam?: GeneratedExam; error?: string };
   if (!response.ok || !payload.exam) throw new Error(payload.error || 'تعذر إنشاء الاختبار حالياً.');

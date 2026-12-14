@@ -51,7 +51,20 @@ export async function getCourses(): Promise<Subject[]> {
   }).filter((course) => course.lessons > 0 || Boolean(course.pdfs?.length)).sort((a, b) => Number(a.academicLevel || 1) - Number(b.academicLevel || 1));
 }
 export async function createExam(input: ExamInput) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'exams'), { ...input, durationMinutes: Number(input.durationMinutes), questions: Number(input.questions), maxScore: Number(input.maxScore), createdAt: new Date().toISOString(), published: true }); return true; }
-export async function getPublishedExams(): Promise<ExamRecord[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(collection(db, 'exams')); return snapshot.docs.map(item => { const data = item.data() as Record<string, any>; return { id: item.id, title: String(data.title || 'امتحان'), subject: String(data.subject || ''), durationMinutes: Number(data.durationMinutes || 20), questions: Number(data.questions || data.items?.length || 0), maxScore: Number(data.maxScore || 100), items: Array.isArray(data.items) ? data.items : [], published: data.published !== false, createdAt: String(data.createdAt || '') }; }).filter(exam => exam.published && Boolean(exam.items?.length)); }
+export async function getPublishedExams(): Promise<ExamRecord[]> {
+  if (!db || !firebaseEnabled) return [];
+  const results = await Promise.allSettled([
+    getDocs(query(collection(db, 'exams'), where('published', '==', true), limit(100))),
+    getDocs(query(collection(db, 'exams'), where('isPublished', '==', true), limit(100))),
+  ]);
+  const snapshots = results.filter(result => result.status === 'fulfilled').map(result => result.value);
+  if (!snapshots.length) throw new Error('تعذر تحميل الامتحانات المنشورة من Firestore.');
+  const docs = new Map(snapshots.flatMap(snapshot => snapshot.docs).map(item => [item.id, item]));
+  return Array.from(docs.values()).map(item => {
+    const data = item.data() as Record<string, any>;
+    return { id: item.id, title: String(data.title || 'امتحان'), subject: String(data.subject || ''), durationMinutes: Number(data.durationMinutes || 20), questions: Number(data.questions || data.items?.length || 0), maxScore: Number(data.maxScore || 100), items: Array.isArray(data.items) ? data.items : [], published: data.published === true || data.isPublished === true, createdAt: String(data.createdAt || '') };
+  }).filter(exam => exam.published && Boolean(exam.items?.length));
+}
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(query(collection(db, 'leaderboard'), orderBy('progress', 'desc'), limit(10))); return snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<LeaderboardEntry, 'id'>) })); }
 export async function getLevelLeaders(): Promise<LevelLeader[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(collection(db, 'leaderboard')); const best = new Map<number, LevelLeader>(); snapshot.docs.forEach((item) => { const data = item.data() as Record<string, any>; const level = Number(data.academicLevel ?? data.level ?? 0); const percentage = Number(data.percentage ?? data.generalPercentage ?? data.score ?? data.progress ?? 0); if (level < 1 || level > 6 || !data.name || percentage < 0) return; const candidate: LevelLeader = { id: item.id, name: String(data.name), academicLevel: level, percentage: Math.min(100, percentage), avatar: data.avatar || data.avatarUrl || data.photoUrl || undefined }; if (!best.has(level) || candidate.percentage > best.get(level)!.percentage) best.set(level, candidate); }); return Array.from(best.values()).sort((a, b) => a.academicLevel - b.academicLevel); }
