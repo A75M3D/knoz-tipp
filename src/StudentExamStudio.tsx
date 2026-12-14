@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileText, History, Loader2, LockKeyhole, RefreshCw, Trophy, UploadCloud } from 'lucide-react';
 import { generateExamFromText, type GeneratedExam, type GeneratedExamQuestion, type QuestionType } from './lib/aiExam';
 import { extractPdfText } from './lib/pdfText';
-import { subscribeToPublishedExams, type ExamRecord } from './lib/firestore';
+import { getPublishedExamsForStudent, type ExamRecord } from './lib/firestore';
 
 const MAX_FILE_SIZE = 15 * 1024 * 1024;
 const MAX_FILES = 5;
@@ -30,17 +30,28 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [result, setResult] = useState<Attempt | null>(null);
   const [publishedExams, setPublishedExams] = useState<ExamRecord[]>([]);
   const [publishedExamsError, setPublishedExamsError] = useState('');
+  const [publishedExamsLoading, setPublishedExamsLoading] = useState(false);
   const active = documents.find(document => document.id === activeId) || null;
   const attemptsLeft = active ? Math.max(0, 3 - active.attempts.length) : 0;
 
   useEffect(() => {
     if (subscriptionLoading || !subscribed) { setPublishedExams([]); setPublishedExamsError(''); return; }
-    setPublishedExamsError('');
-    const unsubscribe = subscribeToPublishedExams(setPublishedExams, error => {
-      console.error('[KNOOZ_PUBLISHED_EXAMS_LOAD]', error);
-      setPublishedExamsError('تعذر تحميل الاختبارات المنشورة حالياً.');
-    });
-    return unsubscribe;
+    let cancelled = false;
+    const loadPublished = async () => {
+      if (!cancelled) setPublishedExamsLoading(true);
+      try {
+        const exams = await getPublishedExamsForStudent();
+        if (!cancelled) { setPublishedExams(exams); setPublishedExamsError(''); }
+      } catch (error) {
+        if (!cancelled) {
+          console.error('[KNOOZ_PUBLISHED_EXAMS_LOAD]', error);
+          setPublishedExamsError(error instanceof Error ? error.message : 'تعذر تحميل الاختبارات المنشورة حالياً.');
+        }
+      } finally { if (!cancelled) setPublishedExamsLoading(false); }
+    };
+    void loadPublished();
+    const timer = window.setInterval(() => { void loadPublished(); }, 5000);
+    return () => { cancelled = true; window.clearInterval(timer); };
   }, [subscribed, subscriptionLoading]);
 
   const chooseFiles = async (files: FileList | null) => {
@@ -97,7 +108,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
 
   return <section className="pt-9"><div className="mb-5"><span className="text-xs font-bold text-teal">اختباراتي</span><h1 className="mt-1 font-display text-2xl">اختبارات مخصصة من ملفاتك</h1><p className="mt-2 text-sm leading-7 text-slate-500">ارفع ملفاتك وابدأ التدريب.</p></div>
     {subscriptionLoading ? <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-4 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من الاشتراك...</div> : !subscribed && <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#f0d7a0] bg-[#fffaf0] p-4 text-sm text-[#8f691d]"><LockKeyhole size={19}/><span>الاختبارات الخاصة متاحة للمشتركين فقط.</span></div>}
-    {subscribed && <div className="mb-5 rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft"><div className="mb-4 flex items-center justify-between gap-3"><div><span className="text-xs font-bold text-teal">اختبارات الإدارة</span><h2 className="mt-1 font-display text-xl">الاختبارات المنشورة</h2></div><span className="rounded-full bg-mint px-3 py-1 text-[11px] font-bold text-teal">تحديث فوري</span></div>{publishedExamsError ? <p className="rounded-xl bg-[#fff0ed] p-4 text-sm text-[#c85f50]" role="alert">{publishedExamsError}</p> : publishedExams.length === 0 ? <p className="rounded-xl bg-[#f8fbfb] p-4 text-sm text-slate-500">لا توجد اختبارات منشورة حالياً.</p> : <div className="grid gap-3 md:grid-cols-2">{publishedExams.map(exam => <div key={exam.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4"><div className="flex items-start gap-3"><FileText className="mt-0.5 shrink-0 text-teal" size={20}/><div className="min-w-0"><b className="block truncate text-sm">{exam.title}</b><small className="mt-1 block text-xs text-slate-500">{exam.questions} أسئلة • {exam.durationMinutes} دقيقة</small></div></div><button type="button" onClick={() => setMessage('الاختبار منشور ومتاح للبدء من خلال زر البدء الآمن.')} className="mt-3 w-full rounded-xl bg-teal py-2.5 text-xs font-bold text-white">بدء الاختبار</button></div>)}</div>}</div>}
+    {subscribed && <div className="mb-5 rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft"><div className="mb-4 flex items-center justify-between gap-3"><div><span className="text-xs font-bold text-teal">اختبارات الإدارة</span><h2 className="mt-1 font-display text-xl">الاختبارات المنشورة</h2></div><span className="rounded-full bg-mint px-3 py-1 text-[11px] font-bold text-teal">تحديث فوري</span></div>{publishedExamsError ? <p className="rounded-xl bg-[#fff0ed] p-4 text-sm text-[#c85f50]" role="alert">{publishedExamsError}</p> : publishedExamsLoading && publishedExams.length === 0 ? <p className="rounded-xl bg-[#f8fbfb] p-4 text-sm text-slate-500" role="status">جارٍ تحميل الاختبارات المنشورة...</p> : publishedExams.length === 0 ? <p className="rounded-xl bg-[#f8fbfb] p-4 text-sm text-slate-500">لا توجد اختبارات منشورة حالياً.</p> : <div className="grid gap-3 md:grid-cols-2">{publishedExams.map(exam => <div key={exam.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4"><div className="flex items-start gap-3"><FileText className="mt-0.5 shrink-0 text-teal" size={20}/><div className="min-w-0"><b className="block truncate text-sm">{exam.title}</b><small className="mt-1 block text-xs text-slate-500">{exam.questions} أسئلة • {exam.durationMinutes} دقيقة</small></div></div><button type="button" onClick={() => setMessage('الاختبار منشور ومتاح للبدء من خلال زر البدء الآمن.')} className="mt-3 w-full rounded-xl bg-teal py-2.5 text-xs font-bold text-white">بدء الاختبار</button></div>)}</div>}</div>}
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7"><div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><label className="text-xs font-bold">الصعوبة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات PDF</div></div><label className={`flex min-h-44 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${subscribed && !subscriptionLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}><input type="file" multiple accept="application/pdf,.pdf" className="hidden" disabled={!subscribed || subscriptionLoading || loading} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>{loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ تجهيز الاختبار...' : 'رفع ملفات PDF'}</b><small className="mt-1 text-xs text-slate-500">حتى 15 ميجابايت للملف</small></label></div>
     {(message || error) && <div className={`mt-4 flex items-start gap-2 rounded-xl p-3 text-xs leading-6 ${error ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-mint text-deep'}`} role={error ? 'alert' : 'status'}>{error ? <AlertTriangle size={17}/> : <CheckCircle2 size={17}/>}<span>{error || message}</span></div>}
     {documents.length > 0 && <div className="mt-5 grid gap-3 md:grid-cols-3">{documents.map(document => <button key={document.id} onClick={() => selectDocument(document)} className={`rounded-2xl border p-4 text-right ${document.id === activeId ? 'border-teal bg-mint' : 'border-[#e4eef0] bg-white'}`}><FileText className="text-teal" size={20}/><b className="mt-2 block truncate text-sm">{document.name}</b><small className="text-xs text-slate-500">{document.exam.questions.length} أسئلة • {document.attempts.length}/3 محاولات</small></button>)}</div>}

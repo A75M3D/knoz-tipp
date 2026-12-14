@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, setDoc, updateDoc, limit, where, type DocumentData, type Unsubscribe } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, limit, where, type DocumentData } from 'firebase/firestore';
 import { db, firebaseEnabled, storage } from './firebase';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getCurrentUserIdToken } from './auth';
@@ -86,16 +86,14 @@ export async function getPublishedExams(): Promise<ExamRecord[]> {
   return Array.from(docs.values()).map(normalizePublishedExam).filter((exam): exam is ExamRecord => Boolean(exam));
 }
 
-export function subscribeToPublishedExams(onChange: (exams: ExamRecord[]) => void, onError: (error: Error) => void): Unsubscribe {
-  if (!db || !firebaseEnabled) { onChange([]); return () => undefined; }
-  // This listener is intentionally gated by the Firestore rules: only an
-  // authenticated student with an active subscription can read ACTIVE exams.
-  return onSnapshot(
-    query(collection(db, 'exams'), where('status', '==', 'ACTIVE'), limit(100)),
-    snapshot => onChange(snapshot.docs.map(normalizePublishedExam).filter((exam): exam is ExamRecord => Boolean(exam))),
-    error => onError(error instanceof Error ? error : new Error('تعذر تحميل الامتحانات المنشورة من Firestore.')),
-  );
+export async function getPublishedExamsForStudent() {
+  const token = await getCurrentUserIdToken();
+  const response = await fetch('/api/student-exams', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || 'تعذر تحميل الاختبارات المنشورة.');
+  return Array.isArray(payload.exams) ? payload.exams as ExamRecord[] : [];
 }
+
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(query(collection(db, 'leaderboard'), orderBy('progress', 'desc'), limit(10))); return snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<LeaderboardEntry, 'id'>) })); }
 export async function getLevelLeaders(): Promise<LevelLeader[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(collection(db, 'leaderboard')); const best = new Map<number, LevelLeader>(); snapshot.docs.forEach((item) => { const data = item.data() as Record<string, any>; const level = Number(data.academicLevel ?? data.level ?? 0); const percentage = Number(data.percentage ?? data.generalPercentage ?? data.score ?? data.progress ?? 0); if (level < 1 || level > 6 || !data.name || percentage < 0) return; const candidate: LevelLeader = { id: item.id, name: String(data.name), academicLevel: level, percentage: Math.min(100, percentage), avatar: data.avatar || data.avatarUrl || data.photoUrl || undefined }; if (!best.has(level) || candidate.percentage > best.get(level)!.percentage) best.set(level, candidate); }); return Array.from(best.values()).sort((a, b) => a.academicLevel - b.academicLevel); }

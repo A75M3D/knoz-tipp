@@ -52,6 +52,10 @@ export async function requireActiveSubscription(uid: string) {
   const snapshot = await getFirestore(await getAdminApp()).doc(`subscriptions/${uid}`).get();
   if (!snapshot.exists) throw new Error('Active subscription required.');
   const data = snapshot.data() as { status?: unknown; endsAt?: unknown };
-  const endsAt = data.endsAt instanceof Date ? data.endsAt.getTime() : new Date(String(data.endsAt || '')).getTime();
+  const endsAt = data.endsAt instanceof Date
+    ? data.endsAt.getTime()
+    : data.endsAt && typeof data.endsAt === 'object' && 'toMillis' in data.endsAt && typeof (data.endsAt as { toMillis?: unknown }).toMillis === 'function'
+      ? (data.endsAt as { toMillis: () => number }).toMillis()
+      : new Date(String(data.endsAt || '')).getTime();
   if (data.status !== 'active' || !Number.isFinite(endsAt) || endsAt < Date.now()) throw new Error('Active subscription required.');
 }
