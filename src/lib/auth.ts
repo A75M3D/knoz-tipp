@@ -4,14 +4,13 @@ import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerificati
 
 export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; coverUrl?: string; isAdmin: boolean; blocked?: boolean; academicLevel?: number };
 
-const ADMIN_EMAIL = 'fastapk78@gmail.com';
-
 async function mapUser(user: User): Promise<AppUser> {
   const token = await user.getIdTokenResult();
   let academicLevel: number | undefined;
   let coverUrl: string | undefined;
   let blocked = false;
-  const isAdmin = Boolean(token.claims.admin) || user.email?.toLowerCase() === ADMIN_EMAIL;
+  // Admin authorization must come from Firebase custom claims only. Never hardcode an admin email in client code.
+  const isAdmin = token.claims.admin === true;
   if (db) {
     const profile = await getDoc(doc(db, 'users', user.uid));
     academicLevel = Number(profile.data()?.academicLevel || 0) || undefined;

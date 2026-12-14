@@ -12,7 +12,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return signedIn()
-        && request.auth.token.email == 'fastapk78@gmail.com';
+        // Keep admin authorization identity-based; never hardcode an email address here.
+        && request.auth.token.admin == true;
     }
 
     function activeSubscription(uid) {
