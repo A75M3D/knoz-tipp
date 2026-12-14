@@ -94,6 +94,31 @@ export async function getPublishedExamsForStudent() {
   return Array.isArray(payload.exams) ? payload.exams as ExamRecord[] : [];
 }
 
+export type StartedPublishedExam = {
+  attemptId: string;
+  examId: string;
+  title: string;
+  difficulty: string;
+  expiresAt: string;
+  items: Array<{ text: string; type: ExamQuestion['type']; options: string[] }>;
+};
+
+export async function startPublishedExam(examId: string): Promise<StartedPublishedExam> {
+  const token = await getCurrentUserIdToken();
+  const response = await fetch('/api/exams-start', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ examId }) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || 'تعذر بدء الاختبار.');
+  return payload as StartedPublishedExam;
+}
+
+export async function submitPublishedExam(attemptId: string, answers: number[][]) {
+  const token = await getCurrentUserIdToken();
+  const response = await fetch('/api/exams-submit', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ attemptId, answers }) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || 'تعذر تسليم الاختبار.');
+  return payload as { result?: { score?: number; percentage?: number; totalQuestions?: number; correctAnswersCount?: number } };
+}
+
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(query(collection(db, 'leaderboard'), orderBy('progress', 'desc'), limit(10))); return snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<LeaderboardEntry, 'id'>) })); }
 export async function getLevelLeaders(): Promise<LevelLeader[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(collection(db, 'leaderboard')); const best = new Map<number, LevelLeader>(); snapshot.docs.forEach((item) => { const data = item.data() as Record<string, any>; const level = Number(data.academicLevel ?? data.level ?? 0); const percentage = Number(data.percentage ?? data.generalPercentage ?? data.score ?? data.progress ?? 0); if (level < 1 || level > 6 || !data.name || percentage < 0) return; const candidate: LevelLeader = { id: item.id, name: String(data.name), academicLevel: level, percentage: Math.min(100, percentage), avatar: data.avatar || data.avatarUrl || data.photoUrl || undefined }; if (!best.has(level) || candidate.percentage > best.get(level)!.percentage) best.set(level, candidate); }); return Array.from(best.values()).sort((a, b) => a.academicLevel - b.academicLevel); }
