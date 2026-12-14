@@ -77,9 +77,11 @@ export default async function handler(req: Request, res: Response) {
     }
     if (action === 'delete') {
       const snap = await ref.get();
-      if (snap.exists && ['ACTIVE', 'INACTIVE'].includes(String(snap.data()?.status))) return send(res, 409, { error: 'لا يمكن حذف امتحان منشور؛ استخدم إيقاف النشر أو أنشئ إصداراً جديداً.' });
-      await ref.delete();
-      return send(res, 200, { ok: true });
+      if (!snap.exists) return send(res, 404, { error: 'الامتحان غير موجود.' });
+      // Archive instead of physically deleting: attempts/results keep their examId
+      // and academic history must remain readable to administrators.
+      await ref.update({ status: 'DELETED', published: false, isPublished: false, deletedAt: FieldValue.serverTimestamp(), deletedBy: identity.uid, updatedAt: FieldValue.serverTimestamp() });
+      return send(res, 200, { ok: true, status: 'DELETED' });
     }
     return send(res, 400, { error: 'Unsupported action.' });
   } catch (error) { return send(res, 500, { error: error instanceof Error ? error.message : 'Admin operation failed.' }); }

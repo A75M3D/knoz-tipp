@@ -1,4 +1,4 @@
-import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, orderBy, query, setDoc, updateDoc, limit, where, type DocumentData } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, setDoc, updateDoc, limit, where, type DocumentData, type Unsubscribe } from 'firebase/firestore';
 import { db, firebaseEnabled, storage } from './firebase';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getCurrentUserIdToken } from './auth';
@@ -53,19 +53,48 @@ export async function getCourses(): Promise<Subject[]> {
   }).filter((course) => course.lessons > 0 || Boolean(course.pdfs?.length)).sort((a, b) => Number(a.academicLevel || 1) - Number(b.academicLevel || 1));
 }
 export async function createExam(input: ExamInput) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'exams'), { ...input, durationMinutes: Number(input.durationMinutes), questions: Number(input.questions), maxScore: Number(input.maxScore), status: 'DRAFT', createdAt: new Date().toISOString(), published: false, isPublished: false }); return true; }
+function normalizePublishedExam(item: { id: string; data: () => DocumentData }): ExamRecord | null {
+  const data = item.data() as Record<string, any>;
+  const isPublished = data.status === 'ACTIVE' || data.published === true || data.isPublished === true;
+  const items = Array.isArray(data.items) ? data.items : [];
+  if (!isPublished || !items.length) return null;
+  return {
+    id: item.id,
+    title: String(data.title || 'امتحان'),
+    subject: String(data.subject || ''),
+    durationMinutes: Number(data.durationMinutes || 20),
+    questions: Number(data.questions || items.length),
+    maxScore: Number(data.maxScore || 100),
+    items,
+    published: true,
+    createdAt: String(data.createdAt || ''),
+  };
+}
+
 export async function getPublishedExams(): Promise<ExamRecord[]> {
   if (!db || !firebaseEnabled) return [];
+  // status is the authoritative field. The legacy flags remain in the fallback
+  // queries so older published records continue to appear during migration.
   const results = await Promise.allSettled([
+    getDocs(query(collection(db, 'exams'), where('status', '==', 'ACTIVE'), limit(100))),
     getDocs(query(collection(db, 'exams'), where('published', '==', true), limit(100))),
     getDocs(query(collection(db, 'exams'), where('isPublished', '==', true), limit(100))),
   ]);
   const snapshots = results.filter(result => result.status === 'fulfilled').map(result => result.value);
   if (!snapshots.length) throw new Error('تعذر تحميل الامتحانات المنشورة من Firestore.');
   const docs = new Map(snapshots.flatMap(snapshot => snapshot.docs).map(item => [item.id, item]));
-  return Array.from(docs.values()).map(item => {
-    const data = item.data() as Record<string, any>;
-    return { id: item.id, title: String(data.title || 'امتحان'), subject: String(data.subject || ''), durationMinutes: Number(data.durationMinutes || 20), questions: Number(data.questions || data.items?.length || 0), maxScore: Number(data.maxScore || 100), items: Array.isArray(data.items) ? data.items : [], published: data.published === true || data.isPublished === true, createdAt: String(data.createdAt || '') };
-  }).filter(exam => exam.published && Boolean(exam.items?.length));
+  return Array.from(docs.values()).map(normalizePublishedExam).filter((exam): exam is ExamRecord => Boolean(exam));
+}
+
+export function subscribeToPublishedExams(onChange: (exams: ExamRecord[]) => void, onError: (error: Error) => void): Unsubscribe {
+  if (!db || !firebaseEnabled) { onChange([]); return () => undefined; }
+  // This listener is intentionally gated by the Firestore rules: only an
+  // authenticated student with an active subscription can read ACTIVE exams.
+  return onSnapshot(
+    query(collection(db, 'exams'), where('status', '==', 'ACTIVE'), limit(100)),
+    snapshot => onChange(snapshot.docs.map(normalizePublishedExam).filter((exam): exam is ExamRecord => Boolean(exam))),
+    error => onError(error instanceof Error ? error : new Error('تعذر تحميل الامتحانات المنشورة من Firestore.')),
+  );
 }
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }
 export async function getLeaderboard(): Promise<LeaderboardEntry[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(query(collection(db, 'leaderboard'), orderBy('progress', 'desc'), limit(10))); return snapshot.docs.map((item) => ({ id: item.id, ...(item.data() as Omit<LeaderboardEntry, 'id'>) })); }
