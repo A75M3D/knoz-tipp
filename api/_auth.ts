@@ -3,11 +3,35 @@ export async function getAdminApp() {
   if (getApps().length) return getApp();
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n');
+  const privateKey = normalizeFirebasePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
   if (!projectId || !clientEmail || !privateKey) {
     throw new Error('Firebase Admin is not configured on the server.');
   }
   return initializeApp({ credential: cert({ projectId, clientEmail, privateKey }) });
+}
+
+export function normalizeFirebasePrivateKey(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let key = raw.trim();
+  if (!key) return undefined;
+  if ((key.startsWith('"') && key.endsWith('"')) || (key.startsWith("'") && key.endsWith("'"))) {
+    key = key.slice(1, -1).trim();
+  }
+  if (key.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(key) as { private_key?: unknown };
+      if (typeof parsed.private_key === 'string') key = parsed.private_key;
+    } catch {
+      // Keep the original string; Firebase Admin will report invalid key material.
+    }
+  }
+  return key
+    .replace(/\\\\r\\\\n/g, '\n')
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .trim();
 }
 
 export type VerifiedIdentity = { uid: string; isAdmin: boolean };
