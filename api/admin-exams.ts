@@ -41,6 +41,16 @@ export default async function handler(req: Request, res: Response) {
       await uploadRef.create({ uploadId: documentId, adminUid: identity.uid, documentId, fileName, createdAt: FieldValue.serverTimestamp(), processingStatus: 'UPLOADED' });
       return send(res, 201, { uploadId: documentId, remaining: Math.max(0, 9 - recent.length) });
     }
+    if (action === 'delete-upload') {
+      const uploadId = String(body.uploadId || '').trim();
+      if (!uploadId) return send(res, 400, { error: 'uploadId is required.' });
+      const uploadRef = firestore.doc(`adminUploads/${uploadId}`);
+      const uploadSnap = await uploadRef.get();
+      if (!uploadSnap.exists) return send(res, 404, { error: 'ملف PDF غير موجود.' });
+      if (String(uploadSnap.data()?.adminUid || '') !== identity.uid) return send(res, 403, { error: 'لا تملك صلاحية حذف هذا الملف.' });
+      await uploadRef.delete();
+      return send(res, 200, { ok: true, deleted: uploadId });
+    }
     const examId = typeof body.examId === 'string' ? body.examId.trim() : '';
     if (action === 'create') {
       const questions = (Array.isArray(body.questions) ? body.questions : []) as ExamQuestion[];
