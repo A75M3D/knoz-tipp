@@ -9,7 +9,7 @@ import AuthPanel from './AuthPanel';
 import { changePassword, getStoredUser, logOut, observeAuth, updateUserPhoto, type AppUser } from './lib/auth';
 import { uploadImage } from './lib/imagekit';
 import { useI18n, LanguageProvider } from './lib/i18n';
-import { formatDate, isSubscriptionActive, makeInvoice, readInvoice, readRequests, saveRequests, type SubscriptionInvoice, type SubscriptionRequest } from './lib/subscription';
+import { formatDate, isSubscriptionActive, makeInvoice, readInvoice, readRequests, saveRequests, toIsoDate, type SubscriptionInvoice, type SubscriptionRequest } from './lib/subscription';
 import { reportError, setMonitoringUser } from './lib/monitoring';
 import StudentExamStudio from './StudentExamStudio';
 
@@ -35,10 +35,12 @@ function AppContent() {
   }, []);
   const [freeQuiz, setFreeQuiz] = useState(false); const [installPrompt, setInstallPrompt] = useState<any>(null); const [showInstallButton, setShowInstallButton] = useState(false); const [refreshing, setRefreshing] = useState(false); const [updateError, setUpdateError] = useState<string | null>(null); const updateInProgress = useRef(false); const [showUpdateNotice, setShowUpdateNotice] = useState(() => Boolean((window as any).__knoozUpdateAvailable)); const [loading, setLoading] = useState(true); const [coursesError, setCoursesError] = useState<string | null>(null); const [coursesRetry, setCoursesRetry] = useState(0); const [filter, setFilter] = useState('الكل'); const [search, setSearch] = useState(''); const [modal, setModal] = useState<'quiz' | Subject | null>(null); const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null); const toastTimer = useRef<number | null>(null); const [progress, setProgress] = useState({ completed: 0, streak: 0 }); const [subjects, setSubjects] = useState<Subject[]>([]); const [leaders, setLeaders] = useState<LevelLeader[]>([]); const [authUser, setAuthUser] = useState<AppUser | null>(() => getStoredUser()); const [showAuth, setShowAuth] = useState(false);
   const [invoice, setInvoice] = useState<SubscriptionInvoice | null>(() => readInvoice(getStoredUser()?.uid ?? 'demo-student'));
+  const [subscriptionState, setSubscriptionState] = useState<'unknown' | 'active' | 'inactive'>(() => getStoredUser()?.uid ? 'unknown' : 'inactive');
   const [requests, setRequests] = useState<SubscriptionRequest[]>(() => readRequests());
   const [scores, setScores] = useState<Record<string, number[]>>(() => { try { return JSON.parse(localStorage.getItem('knooz-exam-scores') || '{}'); } catch { return {}; } });
   const uid = authUser?.uid ?? 'demo-student';
-  const subscribed = isSubscriptionActive(invoice);
+  const subscribed = subscriptionState === 'active';
+  const subscriptionLoading = subscriptionState === 'unknown';
   useEffect(() => {
     let cancelled = false;
     setCoursesError(null);
@@ -56,7 +58,33 @@ function AppContent() {
   useEffect(() => { if (view === 'profile' && !authUser) { console.warn('[KNOOZ_NAVIGATION_GUARD] profile requested without an authenticated user; returning safely to home.'); setView('home'); setShowAuth(true); } }, [view, authUser]);
   useEffect(() => { const handler = (event: Event) => { event.preventDefault(); setInstallPrompt(event); setShowInstallButton(true); }; const installed = () => { localStorage.setItem('knooz-installed', 'true'); setInstallPrompt(null); setShowInstallButton(false); }; const updateAvailable = () => setShowUpdateNotice(true); window.addEventListener('beforeinstallprompt', handler); window.addEventListener('appinstalled', installed); window.addEventListener('knooz:pwa-update', updateAvailable); return () => { window.removeEventListener('beforeinstallprompt', handler); window.removeEventListener('appinstalled', installed); window.removeEventListener('knooz:pwa-update', updateAvailable); }; }, []);
   useEffect(() => { if (authUser?.academicLevel) setFilter(`المستوى ${authUser.academicLevel}`); }, [authUser?.academicLevel]);
-  useEffect(() => { let cancelled = false; const loadSubscription = async () => { setInvoice(readInvoice(uid)); if (authUser?.uid) { try { const remote = await getStudentSubscription(authUser.uid); if (!cancelled && remote?.endsAt) setInvoice({ id: String(remote.invoiceNumber || authUser.uid), invoiceNumber: String(remote.invoiceNumber || 'KNOZ'), studentId: authUser.uid, studentName: authUser.name, planMonths: Number(remote.planMonths || 1), amount: Number(remote.amount || 0), currency: String(remote.currency || 'SDG'), issuedAt: String(remote.updatedAt || new Date().toISOString()), startsAt: String(remote.startsAt), endsAt: String(remote.endsAt), status: remote.status === 'active' ? 'paid' : 'expired' }); } catch { /* الاشتراك المحلي يظل متاحاً عند تعذر الاتصال */ } } }; loadSubscription(); const timer = window.setInterval(loadSubscription, 30000); return () => { cancelled = true; window.clearInterval(timer); }; }, [uid, authUser?.uid, authUser?.name]);
+  useEffect(() => {
+    let cancelled = false;
+    const local = authUser?.uid ? readInvoice(authUser.uid) : null;
+    if (!authUser?.uid) { setInvoice(readInvoice('demo-student')); setSubscriptionState('inactive'); return () => { cancelled = true; }; }
+    setInvoice(local);
+    setSubscriptionState(isSubscriptionActive(local) ? 'active' : 'unknown');
+    const loadSubscription = async () => {
+      try {
+        const remote = await getStudentSubscription(authUser.uid);
+        if (cancelled) return;
+        const normalized: SubscriptionInvoice | null = remote?.endsAt ? {
+          id: String(remote.invoiceNumber || authUser.uid), invoiceNumber: String(remote.invoiceNumber || 'KNOZ'),
+          studentId: authUser.uid, studentName: authUser.name, planMonths: Number(remote.planMonths || 1), amount: Number(remote.amount || 0),
+          currency: String(remote.currency || 'SDG'), issuedAt: toIsoDate(remote.updatedAt) || new Date().toISOString(),
+          startsAt: toIsoDate(remote.startsAt), endsAt: toIsoDate(remote.endsAt), status: remote.status === 'active' ? 'paid' : 'expired',
+        } : null;
+        setInvoice(normalized);
+        setSubscriptionState(isSubscriptionActive(normalized) ? 'active' : 'inactive');
+      } catch (error) {
+        console.warn('[KNOOZ_SUBSCRIPTION_SYNC]', error);
+        // Keep the last known state during temporary network failures; do not flicker the UI.
+      }
+    };
+    void loadSubscription();
+    const timer = window.setInterval(() => { void loadSubscription(); }, 30000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [uid, authUser?.uid, authUser?.name]);
   const notify = (message: string, type: 'success' | 'error' | 'info' = 'success') => { if (toastTimer.current) window.clearTimeout(toastTimer.current); setToast({ message, type }); toastTimer.current = window.setTimeout(() => setToast(null), 3600); };
   const openAccount = () => { if (authUser) setView('profile'); else setShowAuth(true); };
   const refreshApp = async () => {
@@ -113,7 +141,7 @@ function AppContent() {
         <section className="mt-8"><SectionTitle kicker="اكتشف وتعلم" title="الكورسات المتاحة" action="كل الكورسات" onAction={() => setView('courses')}/><div className="mb-4 flex gap-2 overflow-x-auto pb-1">{['الكل',...Array.from({length:6},(_,i)=>`المستوى ${i+1}`)].map(level=><button key={level} onClick={()=>setFilter(level)} className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-bold ${filter===level?'border-teal bg-teal text-white':'border-[#dcefee] bg-white text-slate-500'}`}>{level}</button>)}</div><div className="scrollbar-hide -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-4 md:-mx-7 md:px-7">{loading ? Array.from({length:3},(_,i)=><div key={i} className="h-[245px] w-[250px] shrink-0 animate-pulse rounded-2xl bg-[#e7f1f0]"/>) : coursesError ? <CourseLoadError onRetry={() => setCoursesRetry(value => value + 1)}/> : subjects.length ? subjects.filter(s => filter === 'الكل' || filter === `المستوى ${s.academicLevel || 1}`).map(s => <button key={s.id} onClick={() => openSubject(s)} className="w-[250px] shrink-0 snap-start rounded-2xl border border-[#e4eef0] bg-white p-3 text-right shadow-soft transition hover:-translate-y-1"><SubjectVisual subject={s} large/><h3 className="mt-3 font-display">{s.name}</h3><div className="mt-1 flex justify-between text-[11px] text-slate-500"><span>المستوى {s.academicLevel || 1} • {s.lessons} محاضرة</span><span className="font-bold text-teal">{s.free ? 'مجاني للعامة' : 'اشتراك شهري للوصول الكامل'}</span></div></button>) : <CourseEmptyState filter={filter} onShowAll={() => setFilter('الكل')}/>}</div></section>
         <Competition leaders={leaders} currentUser={authUser}/>
       </>}
-      {view === 'learning' && <Learning progress={progress} scores={scores} subjects={subjects}/>} {view === 'courses' && (coursesError ? <CourseLoadError onRetry={() => setCoursesRetry(value => value + 1)}/> : <Courses subjects={subjects} filtered={filtered} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} onSubject={openSubject} subscribed={subscribed}/>)} {view === 'quizzes' && <StudentExamStudio subscribed={subscribed}/>} {view === 'profile' && authUser && <ProfileSafe onHome={() => setView('home')} user={authUser} progress={progress} onAcademicLevelChange={async (level) => { if (authUser) { await updateStudentAcademicLevel(authUser.uid, level); const next = { ...authUser, academicLevel: level }; setAuthUser(next); setFilter(`المستوى ${level}`); notify(`تم تغيير المستوى إلى ${level}`); } }} invoice={invoice} subscribed={subscribed} scores={scores} onLogout={async () => { await logOut(); setAuthUser(null); setView('home'); notify('تم تسجيل الخروج بنجاح.'); }} requests={requests} onRequest={(request) => { const next = [...requests, request]; setRequests(next); saveRequests(next); notify('تم إرسال طلب الاشتراك إلى الإدارة.'); }} onInvoice={() => setInvoice(readInvoice(uid))} onPhotoChange={(photoUrl) => setAuthUser(user => user ? { ...user, photoUrl } : user)}/>} {view === 'profile' && !authUser && <SafeNavigationFallback onHome={() => setView('home')} />}
+      {view === 'learning' && <Learning progress={progress} scores={scores} subjects={subjects}/>} {view === 'courses' && (coursesError ? <CourseLoadError onRetry={() => setCoursesRetry(value => value + 1)}/> : <Courses subjects={subjects} filtered={filtered} filter={filter} setFilter={setFilter} search={search} setSearch={setSearch} onSubject={openSubject} subscribed={subscribed}/>)} {view === 'quizzes' && <StudentExamStudio subscribed={subscribed} subscriptionLoading={subscriptionLoading}/>} {view === 'profile' && authUser && <ProfileSafe onHome={() => setView('home')} user={authUser} progress={progress} onAcademicLevelChange={async (level) => { if (authUser) { await updateStudentAcademicLevel(authUser.uid, level); const next = { ...authUser, academicLevel: level }; setAuthUser(next); setFilter(`المستوى ${level}`); notify(`تم تغيير المستوى إلى ${level}`); } }} invoice={invoice} subscribed={subscribed} scores={scores} onLogout={async () => { await logOut(); setAuthUser(null); setView('home'); notify('تم تسجيل الخروج بنجاح.'); }} requests={requests} onRequest={(request) => { const next = [...requests, request]; setRequests(next); saveRequests(next); notify('تم إرسال طلب الاشتراك إلى الإدارة.'); }} onInvoice={() => setInvoice(readInvoice(uid))} onPhotoChange={(photoUrl) => setAuthUser(user => user ? { ...user, photoUrl } : user)}/>} {view === 'profile' && !authUser && <SafeNavigationFallback onHome={() => setView('home')} />}
       </NavigationGuard>
     </main>
     {showInstallButton && <button onClick={installApp} aria-label="تثبيت تطبيق كنوز طب" className="fixed bottom-[88px] right-4 z-30 flex items-center gap-2 rounded-2xl border-2 border-white bg-gradient-to-br from-[#0a9aa3] to-[#056b78] px-4 py-3 text-xs font-black text-white shadow-[0_7px_0_#04515b,0_15px_28px_rgba(5,107,120,.28)] transition hover:-translate-y-1 active:translate-y-[3px] active:shadow-[0_3px_0_#04515b,0_8px_16px_rgba(5,107,120,.2)]"><Download size={18}/><span>{t('ثبّت التطبيق')}</span></button>}<nav aria-label="التنقل الرئيسي" className="app-nav fixed bottom-4 left-1/2 z-20 flex h-[72px] w-[min(760px,calc(100%-20px))] -translate-x-1/2 items-center justify-around rounded-3xl border border-b-0 border-[#e4eef0] bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(13,105,112,.07)]">{([['home','الرئيسية',Home],['courses','الكورسات',LayoutGrid],['learning','تعلمي',GraduationCap],['quizzes','اختباراتي',Trophy],['profile','حسابي',UserRound]] as const).map(([id,label,Icon]) => <button key={id} aria-label={label} aria-current={view===id?'page':undefined} onClick={() => id === 'profile' ? openAccount() : setView(id)} className={`flex flex-col items-center gap-1 text-[10px] ${view===id?'text-teal':'text-slate-400'}`}><Icon size={20}/><span>{t(label)}</span></button>)}</nav>

@@ -26,8 +26,32 @@ export type SubscriptionRequest = {
 
 export function invoiceKey(uid: string) { return `knooz-invoice-${uid}`; }
 export function requestsKey() { return 'knooz-subscription-requests'; }
-export function readInvoice(uid: string): SubscriptionInvoice | null { try { return JSON.parse(localStorage.getItem(invoiceKey(uid)) || 'null'); } catch { return null; } }
-export function isSubscriptionActive(invoice: SubscriptionInvoice | null, now = Date.now()) { return Boolean(invoice && invoice.status === 'paid' && new Date(invoice.endsAt).getTime() > now); }
+export function readInvoice(uid: string): SubscriptionInvoice | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(invoiceKey(uid)) || 'null') as SubscriptionInvoice | null;
+    return value && typeof value.endsAt === 'string' && value.status === 'paid' ? value : null;
+  } catch { return null; }
+}
+export function toIsoDate(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string' || typeof value === 'number') {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : '';
+  }
+  if (value && typeof value === 'object') {
+    const candidate = value as { toDate?: () => Date; seconds?: number };
+    if (typeof candidate.toDate === 'function') {
+      const date = candidate.toDate();
+      return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : '';
+    }
+    if (typeof candidate.seconds === 'number') return new Date(candidate.seconds * 1000).toISOString();
+  }
+  return '';
+}
+export function isSubscriptionActive(invoice: SubscriptionInvoice | null, now = Date.now()) {
+  const endsAt = invoice ? new Date(invoice.endsAt).getTime() : NaN;
+  return Boolean(invoice && invoice.status === 'paid' && Number.isFinite(endsAt) && endsAt > now);
+}
 export function makeInvoice(input: Omit<SubscriptionInvoice, 'id'|'invoiceNumber'|'issuedAt'|'status'>): SubscriptionInvoice { const issuedAt = new Date().toISOString(); const invoiceNumber = `KNOZ-${issuedAt.slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`; return { ...input, id: `${Date.now()}`, invoiceNumber, issuedAt, status: 'paid' }; }
 export function readRequests(): SubscriptionRequest[] { try { return JSON.parse(localStorage.getItem(requestsKey()) || '[]'); } catch { return []; } }
 export function saveRequests(requests: SubscriptionRequest[]) { localStorage.setItem(requestsKey(), JSON.stringify(requests)); }
