@@ -98,8 +98,26 @@ export function observeAuth(callback: (user: AppUser | null) => void) {
 }
 
 export async function getCurrentUserIdToken() {
-  if (!auth?.currentUser || !firebaseEnabled) throw new Error('يجب تسجيل الدخول قبل استخدام هذه الخدمة.');
-  return auth.currentUser.getIdToken();
+  if (!auth || !firebaseEnabled) throw new Error('يجب تسجيل الدخول قبل استخدام هذه الخدمة.');
+  const firebaseAuth = auth;
+  if (firebaseAuth.currentUser) return firebaseAuth.currentUser.getIdToken();
+  const user = await new Promise<User | null>((resolve) => {
+    let settled = false;
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (currentUser) => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      resolve(currentUser);
+    });
+    window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      resolve(null);
+    }, 10_000);
+  });
+  if (!user) throw new Error('يجب تسجيل الدخول قبل استخدام هذه الخدمة.');
+  return user.getIdToken();
 }
 
 export async function changePassword(password: string) {

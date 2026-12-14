@@ -13,6 +13,11 @@ function dateValue(value: unknown) {
   return Number.isFinite(time) ? time : 0;
 }
 
+function isPublishedExam(data: Record<string, unknown>) {
+  const status = String(data.status || '').trim().toUpperCase();
+  return status === 'ACTIVE' || status === 'PUBLISHED' || data.published === true || data.isPublished === true;
+}
+
 export default async function handler(req: Request, res: Response) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed.' });
   let identity;
@@ -27,10 +32,13 @@ export default async function handler(req: Request, res: Response) {
 
   try {
     const { getFirestore } = await import('firebase-admin/firestore');
-    const snapshot = await getFirestore(await getAdminApp()).collection('exams').where('status', '==', 'ACTIVE').limit(100).get();
+    // Read a bounded set once, then normalize legacy publication fields. This
+    // avoids hiding exams created before `status: ACTIVE` became canonical.
+    const snapshot = await getFirestore(await getAdminApp()).collection('exams').orderBy('createdAt', 'desc').limit(200).get();
     const exams = snapshot.docs
       .map(item => {
         const data = item.data() as Record<string, unknown>;
+        if (!isPublishedExam(data)) return null;
         const items = Array.isArray(data.items) ? data.items as ExamQuestion[] : [];
         if (!items.length) return null;
         return {
