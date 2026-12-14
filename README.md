@@ -38,7 +38,7 @@ npm run build
 افتح بوابة الإدارة من:
 
 ```text
-https://a75m3d.github.io/knoz-tip/D.html
+https://a75m3d.github.io/knoz-tipp/D.html
 ```
 
 ثم سجّل بحساب مشرف. لا يظهر رابط الإدارة في الواجهة العامة. في Firebase يجب وضع custom claim باسم `admin: true` للحساب الإداري، وقواعد `firestore.rules` تمنع أي كتابة إدارية بدون هذا claim.

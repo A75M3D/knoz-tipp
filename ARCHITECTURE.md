@@ -20,7 +20,7 @@ KNOZ TIPP تطبيق React 18 مكتوب بـTypeScript ويُبنى بواسط�
 ## Deployment modes
 
 - Vercel: `base=/`، build command `npm run build`، output `dist`.
-- GitHub Pages: Workflow يمرر `GITHUB_ACTIONS=true` فيصبح `base=/knoz-tip/`.
+- GitHub Pages: Workflow يمرر `GITHUB_ACTIONS=true` فيصبح `base=/knoz-tipp/` لمطابقة اسم المستودع وعنوان Pages.
 
 يجب عدم خلط artifact الخاص بـGitHub Pages مع deployment الخاص بـVercel.
 
