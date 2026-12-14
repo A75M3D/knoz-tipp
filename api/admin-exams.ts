@@ -25,11 +25,21 @@ export default async function handler(req: Request, res: Response) {
       const documentId = String(body.documentId || randomUUID());
       if (!fileName.toLowerCase().endsWith('.pdf')) return send(res, 400, { error: 'PDF files only.' });
       const since = Timestamp.fromMillis(Date.now() - 24 * 60 * 60 * 1000);
-      const recent = await firestore.collection('adminUploads').where('adminUid', '==', identity.uid).where('createdAt', '>=', since).get();
-      if (recent.size >= 10) return send(res, 429, { error: 'تم استهلاك حد 10 ملفات خلال آخر 24 ساعة.', remaining: 0 });
+      // لا نستخدم where مركباً هنا حتى لا تتوقف أول عملية رفع بانتظار إنشاء
+      // Composite Index يدوياً. الاستعلام على adminUid يستخدم الفهرس المفرد
+      // الافتراضي، ثم نطبّق نافذة الـ24 ساعة بخادم موثوق.
+      const allUploads = await firestore.collection('adminUploads').where('adminUid', '==', identity.uid).get();
+      const recent = allUploads.docs.filter(upload => {
+        const value = upload.data().createdAt;
+        const time = value && typeof value === 'object' && 'toMillis' in value && typeof (value as { toMillis?: unknown }).toMillis === 'function'
+          ? (value as { toMillis: () => number }).toMillis()
+          : new Date(String(value || '')).getTime();
+        return Number.isFinite(time) && time >= since.toMillis();
+      });
+      if (recent.length >= 10) return send(res, 429, { error: 'تم استهلاك حد 10 ملفات خلال آخر 24 ساعة.', remaining: 0 });
       const uploadRef = firestore.collection('adminUploads').doc(documentId);
       await uploadRef.create({ uploadId: documentId, adminUid: identity.uid, documentId, fileName, createdAt: FieldValue.serverTimestamp(), processingStatus: 'UPLOADED' });
-      return send(res, 201, { uploadId: documentId, remaining: Math.max(0, 9 - recent.size) });
+      return send(res, 201, { uploadId: documentId, remaining: Math.max(0, 9 - recent.length) });
     }
     const examId = typeof body.examId === 'string' ? body.examId.trim() : '';
     if (action === 'create') {
