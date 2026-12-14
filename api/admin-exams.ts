@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getAdminApp, requireIdentity } from './_auth.js';
-import { validateExam, type Difficulty, type ExamQuestion } from '../src/lib/examDomain.js';
+import { normalizeExamQuestion, normalizeExamText, validateExam, type Difficulty, type ExamQuestion } from '../src/lib/examDomain.js';
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown };
 type Response = { status: (code: number) => Response; json: (value: unknown) => void };
@@ -19,15 +19,13 @@ export default async function handler(req: Request, res: Response) {
     }
     if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed.' });
     const body = (req.body || {}) as Record<string, unknown>;
-    const action = String(body.action || '');
+    const action = typeof body.action === 'string' ? body.action : '';
     if (action === 'register-upload') {
-      const fileName = String(body.fileName || '').trim();
-      const documentId = String(body.documentId || randomUUID());
+      const fileName = normalizeExamText(body.fileName);
+      const documentId = normalizeExamText(body.documentId, randomUUID());
       if (!fileName.toLowerCase().endsWith('.pdf')) return send(res, 400, { error: 'PDF files only.' });
       const since = Timestamp.fromMillis(Date.now() - 24 * 60 * 60 * 1000);
-      // لا نستخدم where مركباً هنا حتى لا تتوقف أول عملية رفع بانتظار إنشاء
-      // Composite Index يدوياً. الاستعلام على adminUid يستخدم الفهرس المفرد
-      // الافتراضي، ثم نطبّق نافذة الـ24 ساعة بخادم موثوق.
+      // The query uses the single-field index and applies the rolling window on the trusted server.
       const allUploads = await firestore.collection('adminUploads').where('adminUid', '==', identity.uid).get();
       const recent = allUploads.docs.filter(upload => {
         const value = upload.data().createdAt;
@@ -42,7 +40,7 @@ export default async function handler(req: Request, res: Response) {
       return send(res, 201, { uploadId: documentId, remaining: Math.max(0, 9 - recent.length) });
     }
     if (action === 'delete-upload') {
-      const uploadId = String(body.uploadId || '').trim();
+      const uploadId = typeof body.uploadId === 'string' ? body.uploadId.trim() : '';
       if (!uploadId) return send(res, 400, { error: 'uploadId is required.' });
       const uploadRef = firestore.doc(`adminUploads/${uploadId}`);
       const uploadSnap = await uploadRef.get();
@@ -53,14 +51,15 @@ export default async function handler(req: Request, res: Response) {
     }
     const examId = typeof body.examId === 'string' ? body.examId.trim() : '';
     if (action === 'create') {
-      const questions = (Array.isArray(body.questions) ? body.questions : []) as ExamQuestion[];
-      const title = String(body.title || '').trim();
+      const rawQuestions = Array.isArray(body.questions) ? body.questions : [];
+      const questions = rawQuestions.map(normalizeExamQuestion).filter((question): question is ExamQuestion => Boolean(question));
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
       const difficulty = (body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'medium') as Difficulty;
-      const error = validateExam(title, questions, difficulty);
+      const error = questions.length !== rawQuestions.length ? 'بيانات أحد الأسئلة غير صالحة؛ يجب أن تكون النصوص والخيارات قيماً نصية.' : validateExam(title, questions, difficulty);
       if (error) return send(res, 400, { error });
       const id = examId || randomUUID();
       const ref = firestore.doc(`exams/${id}`);
-      await ref.create({ examId: id, title, documentId: String(body.documentId || ''), sourceFileName: String(body.sourceFileName || ''), difficulty, status: 'DRAFT', version: 1, questionCount: questions.length, items: questions, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+      await ref.create({ examId: id, title, documentId: normalizeExamText(body.documentId), sourceFileName: normalizeExamText(body.sourceFileName), difficulty, status: 'DRAFT', version: 1, questionCount: questions.length, items: questions, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       return send(res, 201, { id });
     }
     if (!examId) return send(res, 400, { error: 'examId is required.' });
@@ -69,8 +68,9 @@ export default async function handler(req: Request, res: Response) {
       const snap = await ref.get();
       if (!snap.exists) return send(res, 404, { error: 'الامتحان غير موجود.' });
       const data = snap.data() as Record<string, unknown>;
-      const items = Array.isArray(data.items) ? data.items as ExamQuestion[] : [];
-      const error = validateExam(String(data.title || ''), items, (data.difficulty || 'medium') as Difficulty);
+      const rawItems = Array.isArray(data.items) ? data.items : [];
+      const items = rawItems.map(normalizeExamQuestion).filter((question): question is ExamQuestion => Boolean(question));
+      const error = items.length !== rawItems.length ? 'بيانات أحد الأسئلة غير صالحة؛ أصلحها قبل النشر.' : validateExam(normalizeExamText(data.title), items, (data.difficulty || 'medium') as Difficulty);
       if (action === 'publish' && error) return send(res, 400, { error });
       await ref.update({ status: action === 'publish' ? 'ACTIVE' : 'INACTIVE', published: action === 'publish', isPublished: action === 'publish', ...(action === 'publish' ? { publishedBy: identity.uid, publishedAt: FieldValue.serverTimestamp() } : {}), updatedAt: FieldValue.serverTimestamp() });
       return send(res, 200, { ok: true, status: action === 'publish' ? 'ACTIVE' : 'INACTIVE' });
@@ -78,8 +78,7 @@ export default async function handler(req: Request, res: Response) {
     if (action === 'delete') {
       const snap = await ref.get();
       if (!snap.exists) return send(res, 404, { error: 'الامتحان غير موجود.' });
-      // Archive instead of physically deleting: attempts/results keep their examId
-      // and academic history must remain readable to administrators.
+      // Archive instead of physically deleting: attempts/results keep their examId.
       await ref.update({ status: 'DELETED', published: false, isPublished: false, deletedAt: FieldValue.serverTimestamp(), deletedBy: identity.uid, updatedAt: FieldValue.serverTimestamp() });
       return send(res, 200, { ok: true, status: 'DELETED' });
     }

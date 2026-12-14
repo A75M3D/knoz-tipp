@@ -56,6 +56,15 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
       allow create, update, delete: if false;
     }
+    // PDF exam quota contains only rolling-window timestamps; exam content,
+    // answers, progress, scores and practice history stay in browser storage.
+    match /pdfExamUsage/{uid} {
+      allow read, write: if false;
+    }
+    // Public exam state is accessed only through authenticated server APIs.
+    match /users/{uid}/publicExamStates/{stateId} {
+      allow read, write: if false;
+    }
     match /results/{resultId} {
       allow read: if isAdmin() || (signedIn() && resource.data.studentUid == request.auth.uid);
       allow create, update, delete: if false;

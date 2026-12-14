@@ -1,4 +1,4 @@
-import { requireActiveSubscription, requireIdentity } from './_auth.js';
+import { getAdminApp, requireActiveSubscription, requireIdentity } from './_auth.js';
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown };
 type Response = { status: (code: number) => Response; json: (value: unknown) => void };
@@ -73,6 +73,22 @@ export default async function handler(req: Request, res: Response) {
     }
   }
 
+  let remainingAttempts: number | null = null;
+  let quotaResetAt: string | null = null;
+  if (mode === 'student' && !identity.isAdmin) {
+    try {
+      const { getFirestore } = await import('firebase-admin/firestore');
+      const firestore = getFirestore(await getAdminApp()) as unknown as QuotaFirestore;
+      const quota = await consumePdfExamGeneration(firestore, identity.uid);
+      if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد اليومي البالغ 5 محاولات لإنشاء اختبار PDF خلال آخر 24 ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
+      remainingAttempts = quota.remaining;
+      quotaResetAt = quota.resetAt;
+    } catch {
+      // Fail closed: if the server cannot check/record the limit, do not call the AI provider.
+      return jsonResponse(res, 503, { error: 'تعذر التحقق من حد إنشاء اختبارات PDF حالياً. حاول مرة أخرى لاحقاً.' });
+    }
+  }
+
   const prompt = [
     'You generate medically educational questions strictly from the supplied source text.',
     'Do not use outside knowledge and do not invent unsupported facts.',
@@ -92,8 +108,9 @@ export default async function handler(req: Request, res: Response) {
     if (!response.ok) return jsonResponse(res, response.status >= 500 ? 502 : response.status, { error: data.error?.message || 'Gemini request failed.' });
     const text = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
     const result = parseJson(text);
-    return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy: MODEL, ownerUid: identity.uid, mode });
+    return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy: MODEL, ownerUid: identity.uid, mode, remainingAttempts, quotaResetAt });
   } catch (error) {
     return jsonResponse(res, 502, { error: error instanceof Error ? error.message : 'Could not generate the exam.' });
   }
 }
+import { consumePdfExamGeneration, type QuotaFirestore } from './_pdfExamQuota.js';

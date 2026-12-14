@@ -1,4 +1,5 @@
 import { getCurrentUserIdToken } from './auth';
+import { apiErrorMessage } from './apiErrors';
 
 export type QuestionType = 'single' | 'multiple' | 'true-false';
 export type GeneratedExamQuestion = {
@@ -27,7 +28,7 @@ export async function generateExamFromText(
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ sourceText: text, questionCount, difficulty, mode }),
   });
-  const payload = await response.json() as { exam?: GeneratedExam; error?: string };
-  if (!response.ok || !payload.exam) throw new Error(payload.error || 'تعذر إنشاء الاختبار حالياً.');
+  const payload = await response.json().catch(() => ({})) as { exam?: GeneratedExam; error?: unknown };
+  if (!response.ok || !payload.exam) throw new Error(apiErrorMessage(payload.error, 'تعذر إنشاء الاختبار حالياً.'));
   return payload.exam;
 }

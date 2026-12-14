@@ -22,10 +22,14 @@ export default async function handler(req: Request, res: Response) {
   }
   try {
     const { getFirestore } = await import('firebase-admin/firestore');
-    const snapshot = await getFirestore(await getAdminApp()).collection('results').limit(500).get();
-    const results = snapshot.docs
+    const collection = getFirestore(await getAdminApp()).collection('results');
+    const snapshots = await Promise.all([
+      collection.where('studentUid', '==', identity.uid).limit(1000).get(),
+      collection.where('userId', '==', identity.uid).limit(1000).get(),
+    ]);
+    const byId = new Map(snapshots.flatMap(snapshot => snapshot.docs).map(item => [item.id, item]));
+    const results = Array.from(byId.values())
       .map(item => ({ id: item.id, data: item.data() as Record<string, unknown> }))
-      .filter(({ data }) => String(data.studentUid || data.userId || '') === identity.uid)
       .map(({ id, data }) => ({
         id,
         examId: String(data.examId || ''),
@@ -42,4 +46,3 @@ export default async function handler(req: Request, res: Response) {
     return send(res, 500, { error: error instanceof Error ? error.message : 'تعذر تحميل درجات الاختبارات.' });
   }
 }
-***

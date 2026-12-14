@@ -3,6 +3,9 @@ import { db, firebaseEnabled, storage } from './firebase';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getCurrentUserIdToken } from './auth';
 import type { Subject } from './data';
+import { normalizeExamQuestion, normalizeExamText } from './examDomain';
+import { apiErrorMessage } from './apiErrors';
+import type { PublicExamAttempt } from './examPolicy';
 
 export type MaterialInput = { name: string; description: string; videoUrl: string; pdfUrl: string; imageUrl: string; lessons: number };
 export type CourseAdminInput = { title: string; titleEn: string; courseId: string; description: string; videoUrl: string; pdfLinks: Array<{ title: string; url: string }>; imageUrl: string; totalVideos: number; sortOrder: number; isFree: boolean; academicLevel: number };
@@ -56,12 +59,13 @@ export async function createExam(input: ExamInput) { if (!db || !firebaseEnabled
 function normalizePublishedExam(item: { id: string; data: () => DocumentData }): ExamRecord | null {
   const data = item.data() as Record<string, any>;
   const isPublished = data.status === 'ACTIVE' || data.published === true || data.isPublished === true;
-  const items = Array.isArray(data.items) ? data.items : [];
-  if (!isPublished || !items.length) return null;
+  const rawItems = Array.isArray(data.items) ? data.items : [];
+  const items = rawItems.map(normalizeExamQuestion).filter((question): question is NonNullable<typeof question> => Boolean(question));
+  if (!isPublished || !items.length || items.length !== rawItems.length) return null;
   return {
     id: item.id,
-    title: String(data.title || 'امتحان'),
-    subject: String(data.subject || ''),
+    title: normalizeExamText(data.title, 'امتحان'),
+    subject: normalizeExamText(data.subject),
     durationMinutes: Number(data.durationMinutes || 20),
     questions: Number(data.questions || items.length),
     maxScore: Number(data.maxScore || 100),
@@ -89,33 +93,46 @@ export async function getPublishedExams(): Promise<ExamRecord[]> {
 export async function getPublishedExamsForStudent() {
   const token = await getCurrentUserIdToken();
   const response = await fetch('/api/student-exams', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || 'تعذر تحميل الاختبارات المنشورة.');
+  const payload = await response.json().catch(() => ({})) as { exams?: unknown; error?: unknown };
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر تحميل الاختبارات المنشورة.'));
   return Array.isArray(payload.exams) ? payload.exams as ExamRecord[] : [];
 }
 
 export type StartedPublishedExam = {
   attemptId: string;
+  attemptNumber: number;
   examId: string;
   title: string;
   difficulty: string;
   expiresAt: string;
+  startedAt: string;
+  status: 'STARTED' | 'SUBMITTED';
+  answers: number[][];
+  result?: { score?: number; percentage?: number; totalQuestions?: number; correctAnswersCount?: number };
   items: Array<{ text: string; type: ExamQuestion['type']; options: string[] }>;
 };
 
-export async function startPublishedExam(examId: string): Promise<StartedPublishedExam> {
+export async function startPublishedExam(examId: string, retry = false): Promise<StartedPublishedExam> {
   const token = await getCurrentUserIdToken();
-  const response = await fetch('/api/exams-start', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ examId }) });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || 'تعذر بدء الاختبار.');
+  const response = await fetch('/api/exams-start', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ examId, retry }) });
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر بدء الاختبار.'));
   return payload as StartedPublishedExam;
+}
+
+export async function savePublishedExamProgress(attemptId: string, answers: number[][]) {
+  const token = await getCurrentUserIdToken();
+  const response = await fetch('/api/exams-progress', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ attemptId, answers }) });
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر حفظ تقدم الاختبار.'));
+  return true;
 }
 
 export async function submitPublishedExam(attemptId: string, answers: number[][]) {
   const token = await getCurrentUserIdToken();
   const response = await fetch('/api/exams-submit', { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ attemptId, answers }) });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || 'تعذر تسليم الاختبار.');
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر تسليم الاختبار.'));
   return payload as { result?: { score?: number; percentage?: number; totalQuestions?: number; correctAnswersCount?: number } };
 }
 
@@ -124,9 +141,27 @@ export type StudentExamResult = { id: string; examId: string; score: number; per
 export async function getStudentExamResults(): Promise<StudentExamResult[]> {
   const token = await getCurrentUserIdToken();
   const response = await fetch('/api/student-exam-results', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || 'تعذر تحميل درجات الاختبارات.');
+  const payload = await response.json().catch(() => ({})) as { results?: unknown; error?: unknown };
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر تحميل درجات الاختبارات.'));
   return Array.isArray(payload.results) ? payload.results as StudentExamResult[] : [];
+}
+
+export type StudentPublicExamState = { attempts: PublicExamAttempt[]; canStart: boolean; canRetry: boolean; closed: boolean; currentAttemptId: string | null; latestResult: PublicExamAttempt | null };
+export async function getStudentExamStates(): Promise<Record<string, StudentPublicExamState>> {
+  const token = await getCurrentUserIdToken();
+  const response = await fetch('/api/student-exam-states', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  const payload = await response.json().catch(() => ({})) as { states?: unknown; error?: unknown };
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر تحميل حالة الاختبارات.'));
+  return payload.states && typeof payload.states === 'object' ? payload.states as Record<string, StudentPublicExamState> : {};
+}
+
+export type StudentPdfExamQuota = { used: number; remaining: number; resetAt: string | null };
+export async function getStudentPdfExamQuota(): Promise<StudentPdfExamQuota> {
+  const token = await getCurrentUserIdToken();
+  const response = await fetch('/api/student-exam-quota', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر التحقق من رصيد المحاولات.'));
+  return { used: Number(payload.used) || 0, remaining: Math.max(0, Math.min(5, Number(payload.remaining) || 0)), resetAt: typeof payload.resetAt === 'string' ? payload.resetAt : null };
 }
 
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }

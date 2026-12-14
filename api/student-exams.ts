@@ -1,5 +1,5 @@
 import { getAdminApp, requireActiveSubscription, requireIdentity } from './_auth.js';
-import { publicQuestion, type ExamQuestion } from '../src/lib/examDomain.js';
+import { normalizeExamQuestion, normalizeExamText, publicQuestion } from '../src/lib/examDomain.js';
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined> };
 type Response = { status: (code: number) => Response; json: (value: unknown) => void };
@@ -14,7 +14,7 @@ function dateValue(value: unknown) {
 }
 
 function isPublishedExam(data: Record<string, unknown>) {
-  const status = String(data.status || '').trim().toUpperCase();
+  const status = normalizeExamText(data.status).toUpperCase();
   return status === 'ACTIVE' || status === 'PUBLISHED' || data.published === true || data.isPublished === true;
 }
 
@@ -39,14 +39,16 @@ export default async function handler(req: Request, res: Response) {
       .map(item => {
         const data = item.data() as Record<string, unknown>;
         if (!isPublishedExam(data)) return null;
-        const items = Array.isArray(data.items) ? data.items as ExamQuestion[] : [];
-        if (!items.length) return null;
+        const rawItems = Array.isArray(data.items) ? data.items : Array.isArray(data.questions) ? data.questions : [];
+        const items = rawItems.map(normalizeExamQuestion).filter((question): question is NonNullable<typeof question> => Boolean(question));
+        if (!items.length || items.length !== rawItems.length) return null;
+        const questionCount = Number(data.questionCount || (typeof data.questions === 'number' ? data.questions : items.length));
         return {
           id: item.id,
-          title: String(data.title || 'امتحان'),
-          subject: String(data.subject || ''),
+          title: normalizeExamText(data.title, 'امتحان'),
+          subject: normalizeExamText(data.subject),
           durationMinutes: Number(data.durationMinutes || 20),
-          questions: Number(data.questionCount || data.questions || items.length),
+          questions: Number.isFinite(questionCount) && questionCount > 0 ? questionCount : items.length,
           maxScore: Number(data.maxScore || 100),
           // Return question text/options only. Correct answers, explanations and PDFs never leave the trusted API.
           items: items.map(publicQuestion),
