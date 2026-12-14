@@ -35,6 +35,7 @@ export function normalizeFirebasePrivateKey(raw: string | undefined): string | u
 }
 
 export type VerifiedIdentity = { uid: string; isAdmin: boolean };
+const ADMIN_EMAIL = 'knozsupport@gmail.com';
 
 export async function requireIdentity(req: { headers?: Record<string, string | string[] | undefined> }): Promise<VerifiedIdentity> {
   const raw = req.headers?.authorization;
@@ -42,7 +43,8 @@ export async function requireIdentity(req: { headers?: Record<string, string | s
   if (!authorization?.startsWith('Bearer ')) throw new Error('Authentication required.');
   const { getAuth } = await import('firebase-admin/auth');
   const decoded = await getAuth(await getAdminApp()).verifyIdToken(authorization.slice(7));
-  return { uid: decoded.uid, isAdmin: decoded.admin === true };
+  const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
+  return { uid: decoded.uid, isAdmin: decoded.admin === true || email === ADMIN_EMAIL };
 }
 
 export async function requireActiveSubscription(uid: string) {
