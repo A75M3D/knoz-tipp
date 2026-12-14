@@ -1,4 +1,4 @@
-import { requireActiveSubscription, requireIdentity } from './_auth';
+import { requireActiveSubscription, requireIdentity } from './_auth.js';
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown };
 type Response = { status: (code: number) => Response; json: (value: unknown) => void };
