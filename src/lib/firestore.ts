@@ -6,7 +6,7 @@ import type { Subject } from './data';
 export type MaterialInput = { name: string; description: string; videoUrl: string; pdfUrl: string; imageUrl: string; lessons: number };
 export type CourseAdminInput = { title: string; titleEn: string; courseId: string; description: string; videoUrl: string; pdfLinks: Array<{ title: string; url: string }>; imageUrl: string; totalVideos: number; sortOrder: number; isFree: boolean; academicLevel: number };
 export type CourseAdminRecord = CourseAdminInput & { id: string; videos: Array<{ title?: string; duration?: string; url?: string }>; pdfs: Array<{ title?: string; fileUrl?: string }>; isFree?: boolean; academicLevel: number; createdAt?: string; updatedAt?: string };
-export type ExamQuestion = { text: string; type: 'single' | 'multiple'; options: string[]; correct: number[] };
+export type ExamQuestion = { text: string; type: 'single' | 'multiple' | 'true-false'; options: string[]; correct: number[]; explanation?: string; source?: string };
 export type ExamInput = { title: string; subject: string; durationMinutes: number; questions: number; maxScore: number; items?: ExamQuestion[] };
 export type ExamRecord = ExamInput & { id: string; published?: boolean; createdAt?: string };
 export type LeaderboardEntry = { id: string; name: string; avatar?: string; progress: number; score: number; streak: number };

@@ -1,0 +1,66 @@
+import { randomUUID } from 'node:crypto';
+import { getAdminApp, requireIdentity } from './_auth.js';
+import { validateExam, type Difficulty, type ExamQuestion } from '../src/lib/examDomain.js';
+
+type Request = { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown };
+type Response = { status: (code: number) => Response; json: (value: unknown) => void };
+function send(res: Response, status: number, body: unknown) { return res.status(status).json(body); }
+function adminOnly(identity: { isAdmin: boolean }) { if (!identity.isAdmin) throw new Error('ADMIN_REQUIRED'); }
+
+export default async function handler(req: Request, res: Response) {
+  let identity;
+  try { identity = await requireIdentity(req); adminOnly(identity); } catch (error) { return send(res, error instanceof Error && error.message === 'ADMIN_REQUIRED' ? 403 : 401, { error: error instanceof Error ? error.message : 'Authentication required.' }); }
+  const { getFirestore, Timestamp, FieldValue } = await import('firebase-admin/firestore');
+  const firestore = getFirestore(await getAdminApp());
+  try {
+    if (req.method === 'GET') {
+      const snapshot = await firestore.collection('exams').orderBy('createdAt', 'desc').limit(200).get();
+      return send(res, 200, { exams: snapshot.docs.map(item => ({ id: item.id, ...item.data() })) });
+    }
+    if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed.' });
+    const body = (req.body || {}) as Record<string, unknown>;
+    const action = String(body.action || '');
+    if (action === 'register-upload') {
+      const fileName = String(body.fileName || '').trim();
+      const documentId = String(body.documentId || randomUUID());
+      if (!fileName.toLowerCase().endsWith('.pdf')) return send(res, 400, { error: 'PDF files only.' });
+      const since = Timestamp.fromMillis(Date.now() - 24 * 60 * 60 * 1000);
+      const recent = await firestore.collection('adminUploads').where('adminUid', '==', identity.uid).where('createdAt', '>=', since).get();
+      if (recent.size >= 10) return send(res, 429, { error: 'تم استهلاك حد 10 ملفات خلال آخر 24 ساعة.', remaining: 0 });
+      const uploadRef = firestore.collection('adminUploads').doc(documentId);
+      await uploadRef.create({ uploadId: documentId, adminUid: identity.uid, documentId, fileName, createdAt: FieldValue.serverTimestamp(), processingStatus: 'UPLOADED' });
+      return send(res, 201, { uploadId: documentId, remaining: Math.max(0, 9 - recent.size) });
+    }
+    const examId = typeof body.examId === 'string' ? body.examId.trim() : '';
+    if (action === 'create') {
+      const questions = (Array.isArray(body.questions) ? body.questions : []) as ExamQuestion[];
+      const title = String(body.title || '').trim();
+      const difficulty = (body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'medium') as Difficulty;
+      const error = validateExam(title, questions, difficulty);
+      if (error) return send(res, 400, { error });
+      const id = examId || randomUUID();
+      const ref = firestore.doc(`exams/${id}`);
+      await ref.create({ examId: id, title, documentId: String(body.documentId || ''), sourceFileName: String(body.sourceFileName || ''), difficulty, status: 'DRAFT', version: 1, questionCount: questions.length, items: questions, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+      return send(res, 201, { id });
+    }
+    if (!examId) return send(res, 400, { error: 'examId is required.' });
+    const ref = firestore.doc(`exams/${examId}`);
+    if (action === 'publish' || action === 'unpublish') {
+      const snap = await ref.get();
+      if (!snap.exists) return send(res, 404, { error: 'الامتحان غير موجود.' });
+      const data = snap.data() as Record<string, unknown>;
+      const items = Array.isArray(data.items) ? data.items as ExamQuestion[] : [];
+      const error = validateExam(String(data.title || ''), items, (data.difficulty || 'medium') as Difficulty);
+      if (action === 'publish' && error) return send(res, 400, { error });
+      await ref.update({ status: action === 'publish' ? 'ACTIVE' : 'INACTIVE', published: action === 'publish', isPublished: action === 'publish', ...(action === 'publish' ? { publishedBy: identity.uid, publishedAt: FieldValue.serverTimestamp() } : {}), updatedAt: FieldValue.serverTimestamp() });
+      return send(res, 200, { ok: true, status: action === 'publish' ? 'ACTIVE' : 'INACTIVE' });
+    }
+    if (action === 'delete') {
+      const snap = await ref.get();
+      if (snap.exists && ['ACTIVE', 'INACTIVE'].includes(String(snap.data()?.status))) return send(res, 409, { error: 'لا يمكن حذف امتحان منشور؛ استخدم إيقاف النشر أو أنشئ إصداراً جديداً.' });
+      await ref.delete();
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 400, { error: 'Unsupported action.' });
+  } catch (error) { return send(res, 500, { error: error instanceof Error ? error.message : 'Admin operation failed.' }); }
+}

@@ -2,22 +2,9 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
-    }
-
-    function isOwner(uid) {
-      return signedIn() && request.auth.uid == uid;
-    }
-
-    function isAdmin() {
-      return signedIn()
-        && (
-          request.auth.token.admin == true
-          || request.auth.token.email == 'knozsupport@gmail.com'
-        );
-    }
-
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
     function activeSubscription(uid) {
       return isOwner(uid)
         && exists(/databases/$(database)/documents/subscriptions/$(uid))
@@ -25,119 +12,79 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/subscriptions/$(uid)).data.endsAt >= request.time;
     }
 
-    // ملفات الطلاب: الطالب يرى ملفه، والمشرف يرى ويدير جميع الملفات.
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
-      allow create: if isAdmin()
-        || (isOwner(uid)
-          && (!request.resource.data.keys().hasAny(['blocked']) || request.resource.data.blocked != true));
-      allow update: if isAdmin()
-        || (isOwner(uid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'name', 'photoUrl', 'coverUrl', 'academicLevel', 'emailVerified', 'updatedAt'
-          ])
-          && (!request.resource.data.keys().hasAny(['academicLevel'])
-            || (request.resource.data.academicLevel is number
-              && request.resource.data.academicLevel >= 1
-              && request.resource.data.academicLevel <= 6)));
+      allow create: if isAdmin() || (isOwner(uid) && (!request.resource.data.keys().hasAny(['blocked']) || request.resource.data.blocked != true));
+      allow update: if isAdmin() || (isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','photoUrl','coverUrl','academicLevel','emailVerified','updatedAt'])
+        && (!request.resource.data.keys().hasAny(['academicLevel']) || (request.resource.data.academicLevel is number && request.resource.data.academicLevel >= 1 && request.resource.data.academicLevel <= 6)));
       allow delete: if isAdmin();
     }
 
-    // الكورسات المنشورة عامة، وجميع الكورسات متاحة للمشرف داخل لوحة الإدارة.
     match /courses/{courseId} {
-      allow read: if isAdmin()
-        || resource.data.isPublished == true
-        || resource.data.published == true;
+      allow read: if isAdmin() || resource.data.isPublished == true || resource.data.published == true;
       allow create, update, delete: if isAdmin();
     }
 
-    // الاختبارات متاحة للمشرف وللطالب المشترك فقط.
+    // The client can read only published exams; create/update/publish is server/admin controlled.
     match /exams/{examId} {
-      allow read: if isAdmin()
-        || (signedIn()
-          && resource.data.isPublished == true
-          && activeSubscription(request.auth.uid));
+      allow read: if isAdmin() || (signedIn() && resource.data.status == 'ACTIVE' && activeSubscription(request.auth.uid));
       allow create, update, delete: if isAdmin();
     }
+    match /exams/{examId}/versions/{versionId} {
+      allow read: if isAdmin() || (signedIn() && get(/databases/$(database)/documents/exams/$(examId)).data.status == 'ACTIVE' && activeSubscription(request.auth.uid));
+      allow write: if isAdmin();
+    }
 
-    // اشتراك الطالب: الطالب يقرأ اشتراكه فقط، والمشرف ينشئ ويفعل ويعدل ويحذف.
     match /subscriptions/{uid} {
       allow read: if isOwner(uid) || isAdmin();
       allow create, update, delete: if isAdmin();
     }
-
-    // طلبات الاشتراك: الطالب ينشئ طلبه ويقرأ طلباته، والمشرف يرى ويعالج كل الطلبات.
     match /subscriptionRequests/{requestId} {
-      allow create: if signedIn()
-        && (request.resource.data.userId == request.auth.uid
-          || request.resource.data.studentId == request.auth.uid);
-      allow read: if isAdmin()
-        || (signedIn()
-          && (resource.data.userId == request.auth.uid
-            || resource.data.studentId == request.auth.uid));
+      allow create: if signedIn() && (request.resource.data.userId == request.auth.uid || request.resource.data.studentId == request.auth.uid);
+      allow read: if isAdmin() || (signedIn() && (resource.data.userId == request.auth.uid || resource.data.studentId == request.auth.uid));
       allow update, delete: if isAdmin();
     }
-
-    // تقدم الطالب محفوظ باسمه ولا يراه إلا هو أو المشرف.
     match /progress/{progressId} {
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.userId == request.auth.uid);
-      allow create, update: if isAdmin()
-        || (signedIn() && request.resource.data.userId == request.auth.uid);
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update: if isAdmin() || (signedIn() && request.resource.data.userId == request.auth.uid);
       allow delete: if isAdmin();
     }
 
-    // محاولات الاختبارات.
+    // Attempts are created by the trusted API. Students may read their own and may not rewrite ownership/timing.
     match /attempts/{attemptId} {
-      allow create: if signedIn()
-        && request.resource.data.userId == request.auth.uid
-        && activeSubscription(request.auth.uid);
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.userId == request.auth.uid);
-      allow update: if isAdmin()
-        || (signedIn()
-          && resource.data.userId == request.auth.uid
-          && resource.data.status != 'submitted');
-      allow delete: if isAdmin();
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
     }
-
-    // الفواتير: الطالب يقرأ فواتيره، والمشرف ينشئها ويعدلها.
-    match /invoices/{invoiceId} {
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.userId == request.auth.uid);
-      allow create, update: if isAdmin();
-      allow delete: if false;
+    match /results/{resultId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.studentUid == request.auth.uid);
+      allow create, update, delete: if false;
     }
-
-    // المتصدرون ظاهرون للعامة، وتعديلهم للمشرف فقط.
+    match /studentRankings/{rankingId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
     match /leaderboard/{uid} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow read: if signedIn();
+      allow write: if false;
     }
 
-    // المجموعة القديمة، إن وجدت، لا يديرها إلا المشرف.
+    match /adminUploads/{uploadId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /invoices/{invoiceId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
     match /materials/{id} {
       allow read: if isAdmin() || signedIn();
       allow create, update, delete: if isAdmin();
     }
-
-    // نتائج الاختبارات والإحصائيات: المشرف يقرأها ويديرها، والطالب يقرأ نتائجه فقط.
-    match /results/{resultId} {
-      allow read: if isAdmin()
-        || (signedIn() && resource.data.userId == request.auth.uid);
-      allow create: if signedIn()
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.examId is string
-        && request.resource.data.examId.size() > 0
-        && request.resource.data.score is number
-        && request.resource.data.score >= 0
-        && request.resource.data.score <= 100;
-      allow update, delete: if isAdmin();
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
-
-    // أي مجموعة غير معرّفة لا يمكن الوصول إليها.
-    match /{document=**} {
-      allow read, write: if false;
-    }
+    match /{document=**} { allow read, write: if false; }
   }
 }
