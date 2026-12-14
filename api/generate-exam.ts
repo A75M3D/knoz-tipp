@@ -1,4 +1,4 @@
-import { requireIdentity } from './_auth';
+import { requireActiveSubscription, requireIdentity } from './_auth';
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown };
 type Response = { status: (code: number) => Response; json: (value: unknown) => void };
@@ -56,6 +56,13 @@ export default async function handler(req: Request, res: Response) {
     return jsonResponse(res, 400, { error: `questionCount must be between 1 and ${MAX_QUESTIONS}.` });
   }
   if (mode === 'admin' && !identity.isAdmin) return jsonResponse(res, 403, { error: 'Administrator claim required.' });
+  if (mode === 'student' && !identity.isAdmin) {
+    try {
+      await requireActiveSubscription(identity.uid);
+    } catch {
+      return jsonResponse(res, 403, { error: 'يجب تسجيل الدخول ببيانات طالب لديه اشتراك فعال.' });
+    }
+  }
 
   const prompt = [
     'You generate medically educational multiple-choice questions strictly from the supplied source text.',
