@@ -96,6 +96,11 @@ export function observeAuth(callback: (user: AppUser | null) => void) {
   return onAuthStateChanged(auth, async (user) => { callback(user ? await mapUser(user) : null); });
 }
 
+export async function getCurrentUserIdToken() {
+  if (!auth?.currentUser || !firebaseEnabled) throw new Error('يجب تسجيل الدخول قبل استخدام هذه الخدمة.');
+  return auth.currentUser.getIdToken();
+}
+
 export async function changePassword(password: string) {
   if (firebaseEnabled && auth?.currentUser) { await updatePassword(auth.currentUser, password); return; }
   if (password.length < 6) throw new Error('استخدم كلمة مرور من 6 أحرف على الأقل.');

@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-14 — Secure Gemini exam-generation foundation
+
+### Added
+
+- إضافة Firebase Admin token verification لمسارات Vercel الخادمية دون الاعتماد على بريد ثابت.
+- إضافة `api/generate-exam.ts` لتوليد أسئلة منظمة من نص PDF عبر Gemini، مع حد حجم النص والتحقق من أربع اختيارات وإجابة واحدة وتفسير ومصدر.
+- إضافة عميل `src/lib/aiExam.ts` لاستخدام المسار الخادمي من التطبيق بعد تسجيل الدخول.
+- إضافة أسماء متغيرات البيئة المطلوبة إلى `.env.example` دون أي أسرار فعلية.
+- إضافة اختبارات Vitest للتحقق من حدود طلبات توليد الاختبار.
+
+### Not yet enabled in production
+
+- لا يعمل توليد Gemini في Vercel حتى تتم إضافة `GEMINI_API_KEY` وFirebase Admin credentials.
+- لم تُربط بعد واجهة رفع PDF أو Google Drive أو عدادات المحاولات؛ ستُنفذ في مراحل لاحقة مع اختبارات خادمية.
+
+### Verified locally
+
+- `npm test` — 3 اختبارات ناجحة.
+- `npx tsc --noEmit`.
+- `npm run build`.
+- `git diff --check`.
+
 ## 2026-12-13 — App-only layout and copy deterrence
 
 ### Changed
