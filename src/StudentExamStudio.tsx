@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, ExternalLink, FileText, History, Loader2, LockKeyhole, RefreshCw, UploadCloud } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileText, History, Loader2, LockKeyhole, RefreshCw, UploadCloud } from 'lucide-react';
 import { generateExamFromText, type GeneratedExam, type GeneratedExamQuestion, type QuestionType } from './lib/aiExam';
 import { extractPdfText } from './lib/pdfText';
-import { getPublishedExternalExams, getStudentPdfExamQuota, type ExternalExamRecord, type StudentPdfExamQuota } from './lib/firestore';
+import { getStudentPdfExamQuota, type StudentPdfExamQuota } from './lib/firestore';
 import { getStoredUser } from './lib/auth';
 import { loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
-import ExternalExamLaunch from './ExternalExamLaunch';
 import { isSubscriptionWindowActive } from './lib/subscription';
 import { selectFilesWithinQuota } from './lib/pdfExamQuota';
 
@@ -40,10 +39,6 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [result, setResult] = useState<Attempt | null>(null);
   const [quota, setQuota] = useState<StudentPdfExamQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
-  const [externalExams, setExternalExams] = useState<ExternalExamRecord[]>([]);
-  const [externalExamsLoading, setExternalExamsLoading] = useState(false);
-  const [externalExamsError, setExternalExamsError] = useState('');
-  const [externalExamRetry, setExternalExamRetry] = useState(0);
   const [subscriptionNow, setSubscriptionNow] = useState(() => Date.now());
   const active = documents.find(document => document.id === activeId) || null;
   const hasLiveSubscription = () => subscribed && isSubscriptionWindowActive(subscriptionStartsAt, subscriptionEndsAt, Date.now());
@@ -51,7 +46,6 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     if (hasLiveSubscription()) return true;
     setSubscriptionNow(Date.now());
     setQuota(null);
-    setExternalExams([]);
     setError(message);
     return false;
   };
@@ -96,17 +90,6 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     return () => { cancelled = true; };
   }, [subscriptionActiveNow, subscriptionLoading, ownerUid]);
 
-  useEffect(() => {
-    if (!ownerUid || !subscriptionActiveNow || subscriptionLoading) { setExternalExams([]); setExternalExamsError(''); setExternalExamsLoading(false); return; }
-    let cancelled = false;
-    setExternalExamsLoading(true);
-    setExternalExamsError('');
-    getPublishedExternalExams()
-      .then(items => { if (!cancelled) setExternalExams(items.filter(item => item.academicLevel === academicLevel)); })
-      .catch(cause => { if (!cancelled) { setExternalExams([]); setExternalExamsError(cause instanceof Error ? cause.message : 'تعذر تحميل الامتحانات الخارجية.'); } })
-      .finally(() => { if (!cancelled) setExternalExamsLoading(false); });
-    return () => { cancelled = true; };
-  }, [ownerUid, subscriptionActiveNow, subscriptionLoading, academicLevel, externalExamRetry]);
 
 
 
@@ -213,20 +196,20 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   if (subscriptionLoading) return <section className="pt-9"><div className="flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-5 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من حالة الاشتراك من الخادم...</div></section>;
-  if (!subscriptionActiveNow) return <section className="pt-9"><div className="mx-auto max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-7 text-center shadow-soft"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#9a6d16]"><LockKeyhole size={29}/></span><h1 className="mt-4 font-display text-2xl text-deep">الاختبارات للمشتركين فقط</h1><p className="mt-3 text-sm leading-7 text-slate-600">لا يمكن بدء الامتحانات الخارجية أو إنشاء أو استعادة اختبارات PDF قبل تفعيل اشتراك ساري. افتح «حسابي» لتقديم طلب الاشتراك.</p></div></section>;
+  if (!subscriptionActiveNow) return <section className="pt-9"><div className="mx-auto max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-7 text-center shadow-soft"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#9a6d16]"><LockKeyhole size={29}/></span><h1 className="mt-4 font-display text-2xl text-deep">الاختبارات للمشتركين فقط</h1><p className="mt-3 text-sm leading-7 text-slate-600">لا يمكن إنشاء أو استعادة اختبارات PDF قبل تفعيل اشتراك ساري. افتح «حسابي» لتقديم طلب الاشتراك.</p></div></section>;
 
   return <section className="pt-9">
     <div className="mb-5">
       <span className="text-xs font-bold text-teal">اختباراتك الخاصة</span>
       <h1 className="mt-1 font-display text-2xl">ولّد اختباراً تدريبياً تلقائياً</h1>
       <p className="mt-2 text-sm leading-7 text-slate-500">ارفع ملف محاضرة أو كورس بصيغة PDF، وستنشئ لك المنصة اختباراً تدريبياً مخصصاً من محتوى الملف.</p>
+      <p className="mt-1 text-xs leading-6 text-slate-500">يُحلّل النص المستخرج من الملف عبر Gemini؛ وقد يُرسل إلى OpenRouter كخيار احتياطي عند تعذّر Gemini. لا يُرسل ملف PDF نفسه.</p>
       <div className="mt-4 grid gap-3 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4 text-sm leading-7 text-deep sm:grid-cols-3">
         <div><b className="block text-teal">1. ارفع الملف</b><span>ملف محاضرة أو كورس PDF.</span></div>
         <div><b className="block text-teal">2. ولّد تلقائياً</b><span>ضمن الحد اليومي للمشتركين.</span></div>
         <div><b className="block text-teal">3. تدرب بذكاء</b><span>تُنشأ أسئلة من محتوى الملف وتجيب عنها داخل المنصة.</span></div>
       </div>
     </div>
-    {(externalExamsLoading || externalExamsError || externalExams.length > 0) && <div className="mb-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft md:p-7"><div className="mb-4"><span className="text-xs font-bold text-teal">امتحانات خارجية</span><h2 className="mt-1 font-display text-xl">امتحانات Google Form</h2><p className="mt-1 text-xs leading-6 text-slate-500">هذه الامتحانات تفتح في Google Form أو الرابط الخارجي مباشرة، ولا تُحفظ إجاباتها داخل المنصة.</p></div>{externalExamsLoading ? <p className="rounded-xl bg-[#f8fbfb] p-4 text-sm text-slate-500" role="status">جارٍ تحميل امتحانات المستوى {academicLevel}...</p> : externalExamsError ? <div className="rounded-xl bg-[#fff0ed] p-4 text-sm text-[#c85f50]" role="alert"><p>{externalExamsError}</p><button type="button" onClick={() => setExternalExamRetry(value => value + 1)} className="mt-3 rounded-xl border border-[#c85f50] px-4 py-2 text-xs font-bold">إعادة المحاولة</button></div> : <div className="grid gap-3 md:grid-cols-2">{externalExams.map(item => <div key={item.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mint text-teal"><ExternalLink size={18}/></span><div className="min-w-0 flex-1"><b className="block truncate text-sm">{item.title}</b><small className="mt-1 block text-xs text-slate-500">المستوى {item.academicLevel}</small>{item.description && <p className="mt-2 text-xs leading-6 text-slate-600">{item.description}</p>}</div></div><ExternalExamLaunch url={item.url} onLaunch={event => { if (!guardSubscription('بدء الامتحانات الخارجية متاح بعد تفعيل اشتراك ساري.')) event.preventDefault(); }}/></div>)}</div>}</div>}
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
         <button type="button" disabled={loading || quotaLoading || !quota || quota.remaining === 0} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">

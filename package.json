@@ -13,8 +13,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
-    "test:firestore-rules": "firebase emulators:exec --only firestore --project demo-knoz-tipp \"vitest run api/firestore-rules.test.ts\""
+    "test": "vitest run"
   },
   "dependencies": {
     "@sentry/react": "^11.27.0",
