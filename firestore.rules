@@ -26,14 +26,18 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // The client can read only published exams; create/update/publish is server/admin controlled.
-    match /exams/{examId} {
-      allow read: if isAdmin() || (signedIn() && resource.data.status == 'ACTIVE' && activeSubscription(request.auth.uid));
+    // External Google Forms only: no questions or answers are stored in the app.
+    match /externalExams/{examId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.published == true);
       allow create, update, delete: if isAdmin();
     }
+
+    // Admin-authored and published exams are retired. All access is denied.
+    match /exams/{examId} {
+      allow read, write: if false;
+    }
     match /exams/{examId}/versions/{versionId} {
-      allow read: if isAdmin() || (signedIn() && get(/databases/$(database)/documents/exams/$(examId)).data.status == 'ACTIVE' && activeSubscription(request.auth.uid));
-      allow write: if isAdmin();
+      allow read, write: if false;
     }
 
     match /subscriptions/{uid} {

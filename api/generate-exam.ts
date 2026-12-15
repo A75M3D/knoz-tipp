@@ -57,36 +57,30 @@ export default async function handler(req: Request, res: Response) {
   const body = (req.body || {}) as Record<string, unknown>;
   const sourceText = typeof body.sourceText === 'string' ? body.sourceText.trim() : '';
   const requestedQuestions = Number(body.questionCount ?? 10);
-  const mode = body.mode === 'admin' ? 'admin' : 'student';
   const difficulty = body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'medium';
   if (!sourceText) return jsonResponse(res, 400, { error: 'PDF text is required.' });
   if (sourceText.length > MAX_SOURCE_CHARS) return jsonResponse(res, 413, { error: 'PDF text is too large.' });
   if (!Number.isInteger(requestedQuestions) || requestedQuestions < 1 || requestedQuestions > MAX_QUESTIONS) {
     return jsonResponse(res, 400, { error: `questionCount must be between 1 and ${MAX_QUESTIONS}.` });
   }
-  if (mode === 'admin' && !identity.isAdmin) return jsonResponse(res, 403, { error: 'Administrator claim required.' });
-  if (mode === 'student' && !identity.isAdmin) {
-    try {
-      await requireActiveSubscription(identity.uid);
-    } catch {
-      return jsonResponse(res, 403, { error: 'يجب تسجيل الدخول ببيانات طالب لديه اشتراك فعال.' });
-    }
+  try {
+    await requireActiveSubscription(identity.uid);
+  } catch {
+    return jsonResponse(res, 403, { error: 'يجب تسجيل الدخول ببيانات طالب لديه اشتراك فعال.' });
   }
 
   let remainingAttempts: number | null = null;
   let quotaResetAt: string | null = null;
-  if (mode === 'student' && !identity.isAdmin) {
-    try {
-      const { getFirestore } = await import('firebase-admin/firestore');
-      const firestore = getFirestore(await getAdminApp()) as unknown as QuotaFirestore;
-      const quota = await consumePdfExamGeneration(firestore, identity.uid);
-      if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد اليومي البالغ 5 محاولات لإنشاء اختبار PDF خلال آخر 24 ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
-      remainingAttempts = quota.remaining;
-      quotaResetAt = quota.resetAt;
-    } catch {
-      // Fail closed: if the server cannot check/record the limit, do not call the AI provider.
-      return jsonResponse(res, 503, { error: 'تعذر التحقق من حد إنشاء اختبارات PDF حالياً. حاول مرة أخرى لاحقاً.' });
-    }
+  try {
+    const { getFirestore } = await import('firebase-admin/firestore');
+    const firestore = getFirestore(await getAdminApp()) as unknown as QuotaFirestore;
+    const quota = await consumePdfExamGeneration(firestore, identity.uid);
+    if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد اليومي البالغ 5 محاولات لإنشاء اختبار PDF خلال آخر 24 ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
+    remainingAttempts = quota.remaining;
+    quotaResetAt = quota.resetAt;
+  } catch {
+    // Fail closed: if the server cannot check/record the limit, do not call the AI provider.
+    return jsonResponse(res, 503, { error: 'تعذر التحقق من حد إنشاء اختبارات PDF حالياً. حاول مرة أخرى لاحقاً.' });
   }
 
   const prompt = [
@@ -108,7 +102,7 @@ export default async function handler(req: Request, res: Response) {
     if (!response.ok) return jsonResponse(res, response.status >= 500 ? 502 : response.status, { error: data.error?.message || 'Gemini request failed.' });
     const text = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
     const result = parseJson(text);
-    return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy: MODEL, ownerUid: identity.uid, mode, remainingAttempts, quotaResetAt });
+    return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy: MODEL, ownerUid: identity.uid, remainingAttempts, quotaResetAt });
   } catch (error) {
     return jsonResponse(res, 502, { error: error instanceof Error ? error.message : 'Could not generate the exam.' });
   }

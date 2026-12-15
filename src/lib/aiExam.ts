@@ -17,7 +17,6 @@ export async function generateExamFromText(
   sourceText: string,
   questionCount: number,
   difficulty: 'easy' | 'medium' | 'hard' = 'medium',
-  mode: 'student' | 'admin' = 'student',
 ): Promise<GeneratedExam> {
   const text = sourceText.trim();
   if (!text) throw new Error('لا يوجد نص قابل للتحليل من ملف PDF.');
@@ -26,7 +25,7 @@ export async function generateExamFromText(
   const response = await fetch('/api/generate-exam', {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ sourceText: text, questionCount, difficulty, mode }),
+    body: JSON.stringify({ sourceText: text, questionCount, difficulty }),
   });
   const payload = await response.json().catch(() => ({})) as { exam?: GeneratedExam; error?: unknown };
   if (!response.ok || !payload.exam) throw new Error(apiErrorMessage(payload.error, 'تعذر إنشاء الاختبار حالياً.'));

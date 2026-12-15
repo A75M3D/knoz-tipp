@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, FileText, History, Loader2, LockKeyhole, RefreshCw, Trophy, UploadCloud } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, FileText, History, Loader2, LockKeyhole, RefreshCw, UploadCloud } from 'lucide-react';
 import { generateExamFromText, type GeneratedExam, type GeneratedExamQuestion, type QuestionType } from './lib/aiExam';
 import { extractPdfText } from './lib/pdfText';
-import { getPublishedExamsForStudent, getStudentExamResults, getStudentExamStates, getStudentPdfExamQuota, savePublishedExamProgress, startPublishedExam, submitPublishedExam, type ExamRecord, type StartedPublishedExam, type StudentExamResult, type StudentPdfExamQuota, type StudentPublicExamState } from './lib/firestore';
+import { getPublishedExternalExams, getStudentPdfExamQuota, type ExternalExamRecord, type StudentPdfExamQuota } from './lib/firestore';
 import { getStoredUser } from './lib/auth';
 import { loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
 
@@ -37,16 +37,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [result, setResult] = useState<Attempt | null>(null);
   const [quota, setQuota] = useState<StudentPdfExamQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
-  const [publishedExams, setPublishedExams] = useState<ExamRecord[]>([]);
-  const [publishedExamsError, setPublishedExamsError] = useState('');
-  const [publishedExamsLoading, setPublishedExamsLoading] = useState(false);
-  const [startingExamId, setStartingExamId] = useState<string | null>(null);
-  const [startedExam, setStartedExam] = useState<StartedPublishedExam | null>(null);
-  const [startedAnswers, setStartedAnswers] = useState<number[][]>([]);
-  const [startedResult, setStartedResult] = useState<{ score?: number; percentage?: number; totalQuestions?: number; correctAnswersCount?: number } | null>(null);
-  const [studentResults, setStudentResults] = useState<StudentExamResult[]>([]);
-  const [studentStates, setStudentStates] = useState<Record<string, StudentPublicExamState>>({});
-  const [progressSaveState, setProgressSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [externalExams, setExternalExams] = useState<ExternalExamRecord[]>([]);
   const active = documents.find(document => document.id === activeId) || null;
 
   useEffect(() => {
@@ -72,46 +63,14 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   }, [subscribed, subscriptionLoading, ownerUid]);
 
   useEffect(() => {
-    if (subscriptionLoading || !subscribed) { setPublishedExams([]); setPublishedExamsError(''); setStudentStates({}); return; }
-    let cancelled = false;
-    const loadPublished = async () => {
-      if (!cancelled) setPublishedExamsLoading(true);
-      try {
-        const [exams, results, states] = await Promise.all([getPublishedExamsForStudent(), getStudentExamResults(), getStudentExamStates()]);
-        if (!cancelled) { setPublishedExams(exams); setStudentResults(results); setStudentStates(states); setPublishedExamsError(''); }
-      } catch (cause) {
-        if (!cancelled) {
-          console.error('[KNOOZ_PUBLISHED_EXAMS_LOAD]', cause);
-          setPublishedExamsError(cause instanceof Error ? cause.message : 'تعذر تحميل الاختبارات المنشورة حالياً.');
-        }
-      } finally { if (!cancelled) setPublishedExamsLoading(false); }
-    };
-    void loadPublished();
-    const timer = window.setInterval(() => { void loadPublished(); }, 15000);
-    return () => { cancelled = true; window.clearInterval(timer); };
-  }, [subscribed, subscriptionLoading]);
+    if (!ownerUid) { setExternalExams([]); return; }
+    getPublishedExternalExams().then(setExternalExams).catch(() => setExternalExams([]));
+  }, [ownerUid]);
 
-  useEffect(() => {
-    if (!startedExam || startedExam.status !== 'STARTED' || startedResult) return;
-    const timer = window.setTimeout(() => {
-      setProgressSaveState('saving');
-      void savePublishedExamProgress(startedExam.attemptId, startedAnswers)
-        .then(() => setProgressSaveState('saved'))
-        .catch(cause => {
-          setProgressSaveState('error');
-          setPublishedExamsError(cause instanceof Error ? cause.message : 'تعذر حفظ تقدم الاختبار.');
-        });
-    }, 450);
-    return () => window.clearTimeout(timer);
-  }, [startedExam, startedAnswers, startedResult]);
+
 
   const refreshQuota = async () => {
     try { setQuota(await getStudentPdfExamQuota()); } catch { /* The server-side limit still protects generation. */ }
-  };
-  const refreshPublicState = async () => {
-    const [results, states] = await Promise.all([getStudentExamResults(), getStudentExamStates()]);
-    setStudentResults(results);
-    setStudentStates(states);
   };
 
   const chooseFiles = async (files: FileList | null) => {
@@ -133,7 +92,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         const stored = readLocalStudentExam(localStorage, ownerUid, id);
         if (stored && stored.exam.difficulty === difficulty) { generated.push(stored); continue; }
         const extracted = await extractPdfText(file);
-        const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty, 'student');
+        const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty);
         const now = new Date().toISOString();
         const record: ExamDocument = {
           id, ownerUid, name: file.name, size: file.size, exam,
@@ -166,48 +125,6 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     setAnswers(document.answers || []);
     setResult(document.attempts[document.attempts.length - 1] || null);
     setError('');
-  };
-
-  const beginPublishedExam = async (examId: string, retry = false) => {
-    setStartingExamId(examId); setPublishedExamsError(''); setStartedResult(null); setProgressSaveState('idle');
-    try {
-      const started = await startPublishedExam(examId, retry);
-      setStartedExam(started);
-      setStartedAnswers(Array.from({ length: started.items.length }, (_, index) => started.answers?.[index] || []));
-      if (started.result) setStartedResult(started.result);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      await refreshPublicState();
-    } catch (cause) {
-      setPublishedExamsError(cause instanceof Error ? cause.message : 'تعذر بدء الاختبار.');
-      await refreshPublicState().catch(() => undefined);
-    } finally { setStartingExamId(null); }
-  };
-
-  const setStartedAnswer = (questionIndex: number, optionIndex: number, multiple: boolean) => {
-    if (!startedExam) return;
-    setStartedAnswers(current => {
-      const next = Array.from({ length: startedExam.items.length }, (_, index) => [...(current[index] || [])]);
-      const existing = next[questionIndex] || [];
-      next[questionIndex] = multiple
-        ? (existing.includes(optionIndex) ? existing.filter(index => index !== optionIndex) : [...existing, optionIndex].sort((a, b) => a - b))
-        : [optionIndex];
-      return next;
-    });
-  };
-
-  const finishPublishedExam = async () => {
-    if (!startedExam) return;
-    const incomplete = Array.from({ length: startedExam.items.length }, (_, index) => startedAnswers[index]).some(answer => !Array.isArray(answer) || answer.length === 0);
-    if (incomplete) return setPublishedExamsError('أجب عن كل أسئلة الاختبار قبل التسليم.');
-    setPublishedExamsLoading(true); setPublishedExamsError('');
-    try {
-      const response = await submitPublishedExam(startedExam.attemptId, startedAnswers);
-      setStartedResult(response.result || null);
-      await refreshPublicState();
-    } catch (cause) {
-      setPublishedExamsError(cause instanceof Error ? cause.message : 'تعذر تسليم الاختبار.');
-      await refreshPublicState().catch(() => undefined);
-    } finally { setPublishedExamsLoading(false); }
   };
 
   const setAnswer = (questionIndex: number, optionIndex: number, multiple: boolean) => {
@@ -245,48 +162,18 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
 
   return <section className="pt-9">
     <div className="mb-5">
-      <span className="text-xs font-bold text-teal">اختباراتي</span>
-      <h1 className="mt-1 font-display text-2xl">حوّل محاضرتك إلى اختبار تدريبي</h1>
+      <span className="text-xs font-bold text-teal">اختباراتك الخاصة</span>
+      <h1 className="mt-1 font-display text-2xl">ولّد اختباراً تدريبياً تلقائياً</h1>
       <p className="mt-2 text-sm leading-7 text-slate-500">ارفع ملف محاضرة أو كورس بصيغة PDF، وستنشئ لك المنصة اختباراً تدريبياً مخصصاً من محتوى الملف.</p>
       <div className="mt-4 grid gap-3 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4 text-sm leading-7 text-deep sm:grid-cols-3">
-        <div><b className="block text-teal">1. اختر الملف</b><span>ملف محاضرة أو كورس PDF.</span></div>
-        <div><b className="block text-teal">2. أنشئ وابدأ</b><span>حتى 5 ملفات، كل ملف أقل من 25 ميجابايت.</span></div>
+        <div><b className="block text-teal">1. ارفع الملف</b><span>ملف محاضرة أو كورس PDF.</span></div>
+        <div><b className="block text-teal">2. ولّد تلقائياً</b><span>ضمن الحد اليومي للمشتركين.</span></div>
         <div><b className="block text-teal">3. تدرب بذكاء</b><span>تُنشأ أسئلة من محتوى الملف وتجيب عنها داخل المنصة.</span></div>
       </div>
     </div>
     {subscriptionLoading ? <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-4 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من الاشتراك...</div> : !subscribed && <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#f0d7a0] bg-[#fffaf0] p-4 text-sm text-[#8f691d]"><LockKeyhole size={19}/><span>الاختبارات الخاصة متاحة للمشتركين فقط.</span></div>}
 
-    {subscribed && <div className="mb-5 rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft">
-      <div className="mb-4 flex items-center justify-between gap-3"><div><span className="text-xs font-bold text-teal">اختبارات الإدارة</span><h2 className="mt-1 font-display text-xl">الاختبارات المنشورة</h2></div><button type="button" onClick={() => window.location.reload()} className="rounded-full bg-mint px-3 py-1 text-[11px] font-bold text-teal">تحديث الحالة</button></div>
-      {publishedExamsError && <p className="mb-3 rounded-xl bg-[#fff0ed] p-4 text-sm text-[#c85f50]" role="alert">{publishedExamsError}</p>}
-      {publishedExamsLoading && publishedExams.length === 0 ? <p className="rounded-xl bg-[#f8fbfb] p-4 text-sm text-slate-500" role="status">جارٍ تحميل الاختبارات المنشورة...</p> : publishedExams.length === 0 ? <p className="rounded-xl bg-[#f8fbfb] p-4 text-sm text-slate-500">لا توجد اختبارات منشورة حالياً.</p> : <div className="grid gap-3 md:grid-cols-2">{publishedExams.map(exam => {
-        const state = studentStates[exam.id];
-        const inProgress = state?.attempts.find(attempt => attempt.status === 'STARTED' && (!attempt.expiresAt || attempt.expiresAt > Date.now()));
-        const latest = state?.latestResult;
-        const canRetry = Boolean(state?.canRetry);
-        const canStart = state ? state.canStart : !studentResults.some(result => result.examId === exam.id);
-        const actionVisible = Boolean(inProgress || canRetry || (canStart && !state?.closed));
-        const actionLabel = inProgress ? 'استكمال الاختبار' : canRetry ? 'إعادة الاختبار (محاولة أخيرة)' : 'بدء الاختبار';
-        return <div key={exam.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4">
-          <div className="flex items-start gap-3"><FileText className="mt-0.5 shrink-0 text-teal" size={20}/><div className="min-w-0"><b className="block truncate text-sm">{exam.title}</b><small className="mt-1 block text-xs text-slate-500">{exam.questions} أسئلة • {exam.durationMinutes} دقيقة</small>
-            {latest && <small className="mt-2 block rounded-lg bg-mint px-2 py-1 text-xs font-bold text-teal">النتيجة المحفوظة: {latest.score}% • المحاولة {latest.attemptNumber}</small>}
-            {inProgress && <small className="mt-2 block rounded-lg bg-[#fff8e8] px-2 py-1 text-xs font-bold text-[#8f691d]">محاولة قيد التقدم — إجاباتك محفوظة على الخادم</small>}
-            {state?.closed && !latest && !inProgress && <small className="mt-2 block rounded-lg bg-slate-100 px-2 py-1 text-xs text-slate-500">تم إغلاق المحاولات المتاحة</small>}
-          </div></div>
-          {actionVisible && <button type="button" disabled={startingExamId === exam.id} onClick={() => void beginPublishedExam(exam.id, canRetry)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-2.5 text-xs font-bold text-white disabled:opacity-60">{startingExamId === exam.id ? <><Loader2 size={15} className="animate-spin"/>جارٍ التحقق...</> : actionLabel}</button>}
-        </div>;
-      })}</div>}
-      {studentResults.length > 0 && <div className="mt-4 rounded-2xl border border-[#e4eef0] bg-[#fbffff] p-4"><h3 className="flex items-center gap-2 font-display text-base"><History size={18} className="text-teal"/>درجاتي المحفوظة</h3><div className="mt-3 grid gap-2 sm:grid-cols-2">{studentResults.map(result => <div key={result.id} className="flex items-center justify-between gap-3 rounded-xl bg-white p-3 text-xs"><span>اختبار {result.examId.slice(0, 8)} • {result.totalQuestions} أسئلة</span><b className="text-teal">{result.score}%</b><small className="text-slate-500">{result.submittedAt ? new Date(result.submittedAt).toLocaleDateString('ar') : ''}</small></div>)}</div></div>}
-      {startedExam && <div className="mt-5 rounded-2xl border-2 border-teal bg-white p-4">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><span className="text-xs font-bold text-teal">اختبار مباشر • المحاولة {startedExam.attemptNumber}</span><h3 className="font-display text-lg">{startedExam.title}</h3></div><small className="text-xs text-slate-500">ينتهي: {new Date(startedExam.expiresAt).toLocaleTimeString('ar')}</small></div>
-        {startedResult ? <div className="rounded-2xl bg-mint p-5 text-center"><Trophy className="mx-auto text-teal" size={30}/><b className="mt-2 block text-lg">نتيجتك المحفوظة: {startedResult.score ?? startedResult.percentage ?? 0}%</b><small className="mt-1 block text-sm text-slate-500">أجبت عن {startedResult.correctAnswersCount ?? 0} من {startedResult.totalQuestions ?? startedExam.items.length} إجابات صحيحة.</small></div> : <>
-          <div className="mb-3 text-xs text-slate-500" role="status">{progressSaveState === 'saving' ? 'جارٍ حفظ إجاباتك...' : progressSaveState === 'saved' ? 'تم حفظ إجاباتك على الخادم.' : progressSaveState === 'error' ? 'تعذر حفظ التقدم؛ تحقق من الاتصال.' : 'يُحفظ تقدمك تلقائياً أثناء الإجابة.'}</div>
-          <div className="space-y-4">{startedExam.items.map((question, index) => <fieldset key={`${startedExam.attemptId}-${index}`} className="rounded-2xl border border-[#e4eef0] p-4"><legend className="px-2 text-sm font-bold">{index + 1}. {question.text}</legend><div className="mt-3 grid gap-2">{question.options.map((option, optionIndex) => <label key={optionIndex} className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm ${startedAnswers[index]?.includes(optionIndex) ? 'border-teal bg-mint' : 'border-[#e4eef0]'}`}><input type={question.type === 'multiple' ? 'checkbox' : 'radio'} name={`published-question-${index}`} checked={startedAnswers[index]?.includes(optionIndex) || false} onChange={() => setStartedAnswer(index, optionIndex, question.type === 'multiple')} className="accent-[#078c97]"/><span>{option}</span></label>)}</div></fieldset>)}</div>
-          <button type="button" onClick={() => void finishPublishedExam()} disabled={publishedExamsLoading} className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3.5 text-sm font-bold text-white disabled:opacity-60">{publishedExamsLoading ? <><Loader2 size={17} className="animate-spin"/>جارٍ التصحيح...</> : 'تسليم الاختبار'}</button>
-        </>}
-      </div>}
-    </div>}
-
+    {externalExams.length > 0 && <div className="mb-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft md:p-7"><div className="mb-4"><span className="text-xs font-bold text-teal">امتحانات خارجية</span><h2 className="mt-1 font-display text-xl">امتحانات Google Form</h2><p className="mt-1 text-xs leading-6 text-slate-500">هذه الامتحانات تفتح في Google Form أو الرابط الخارجي مباشرة، ولا تُحفظ إجاباتها داخل المنصة.</p></div><div className="grid gap-3 md:grid-cols-2">{externalExams.map(item => <div key={item.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mint text-teal"><ExternalLink size={18}/></span><div className="min-w-0 flex-1"><b className="block truncate text-sm">{item.title}</b><small className="mt-1 block text-xs text-slate-500">المستوى {item.academicLevel}</small>{item.description && <p className="mt-2 text-xs leading-6 text-slate-600">{item.description}</p>}</div></div><button type="button" onClick={() => window.open(item.url, '_blank', 'noopener,noreferrer')} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3 text-sm font-bold text-white">ابدأ الامتحان <ExternalLink size={16}/></button></div>)}</div></div>}
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
         <button type="button" disabled={!subscribed || subscriptionLoading || loading || quota?.remaining === 0} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
