@@ -5,6 +5,9 @@ import { extractPdfText } from './lib/pdfText';
 import { getPublishedExternalExams, getStudentPdfExamQuota, type ExternalExamRecord, type StudentPdfExamQuota } from './lib/firestore';
 import { getStoredUser } from './lib/auth';
 import { loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
+import ExternalExamLaunch from './ExternalExamLaunch';
+import { isSubscriptionWindowActive } from './lib/subscription';
+import { selectFilesWithinQuota } from './lib/pdfExamQuota';
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 5;
@@ -24,7 +27,7 @@ function mergeDocuments(existing: ExamDocument[], added: ExamDocument[]) {
   return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export default function StudentExamStudio({ subscribed, subscriptionLoading = false, userUid }: { subscribed: boolean; subscriptionLoading?: boolean; userUid?: string }) {
+export default function StudentExamStudio({ subscribed, subscriptionLoading = false, subscriptionStartsAt, subscriptionEndsAt, userUid, academicLevel = 1 }: { subscribed: boolean; subscriptionLoading?: boolean; subscriptionStartsAt?: string; subscriptionEndsAt?: string; userUid?: string; academicLevel?: number }) {
   const ownerUid = userUid || getStoredUser()?.uid || '';
   const fileInput = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<ExamDocument[]>([]);
@@ -38,7 +41,38 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [quota, setQuota] = useState<StudentPdfExamQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [externalExams, setExternalExams] = useState<ExternalExamRecord[]>([]);
+  const [externalExamsLoading, setExternalExamsLoading] = useState(false);
+  const [externalExamsError, setExternalExamsError] = useState('');
+  const [externalExamRetry, setExternalExamRetry] = useState(0);
+  const [subscriptionNow, setSubscriptionNow] = useState(() => Date.now());
   const active = documents.find(document => document.id === activeId) || null;
+  const hasLiveSubscription = () => subscribed && isSubscriptionWindowActive(subscriptionStartsAt, subscriptionEndsAt, Date.now());
+  const guardSubscription = (message: string) => {
+    if (hasLiveSubscription()) return true;
+    setSubscriptionNow(Date.now());
+    setQuota(null);
+    setExternalExams([]);
+    setError(message);
+    return false;
+  };
+  const subscriptionActiveNow = subscribed && isSubscriptionWindowActive(subscriptionStartsAt, subscriptionEndsAt, subscriptionNow);
+
+  useEffect(() => {
+    const refreshClock = () => setSubscriptionNow(Date.now());
+    window.addEventListener('focus', refreshClock);
+    document.addEventListener('visibilitychange', refreshClock);
+    const start = subscriptionStartsAt ? Date.parse(subscriptionStartsAt) : NaN;
+    const end = subscriptionEndsAt ? Date.parse(subscriptionEndsAt) : NaN;
+    const nextBoundary = Number.isFinite(start) && start > Date.now() ? start : end;
+    const timeout = Number.isFinite(nextBoundary) && nextBoundary > Date.now()
+      ? window.setTimeout(refreshClock, nextBoundary - Date.now() + 1)
+      : undefined;
+    return () => {
+      window.removeEventListener('focus', refreshClock);
+      document.removeEventListener('visibilitychange', refreshClock);
+      if (timeout !== undefined) window.clearTimeout(timeout);
+    };
+  }, [subscriptionStartsAt, subscriptionEndsAt, subscribed]);
 
   useEffect(() => {
     if (!ownerUid) { setDocuments([]); setActiveId(null); setAnswers([]); setResult(null); return; }
@@ -52,7 +86,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   }, [ownerUid]);
 
   useEffect(() => {
-    if (subscriptionLoading || !ownerUid) { setQuota(null); return; }
+    if (subscriptionLoading || !ownerUid || !subscriptionActiveNow) { setQuota(null); setQuotaLoading(false); return; }
     let cancelled = false;
     setQuotaLoading(true);
     getStudentPdfExamQuota()
@@ -60,16 +94,24 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       .catch(cause => { if (!cancelled) setError(cause instanceof Error ? cause.message : 'تعذر التحقق من رصيد المحاولات.'); })
       .finally(() => { if (!cancelled) setQuotaLoading(false); });
     return () => { cancelled = true; };
-  }, [subscribed, subscriptionLoading, ownerUid]);
+  }, [subscriptionActiveNow, subscriptionLoading, ownerUid]);
 
   useEffect(() => {
-    if (!ownerUid) { setExternalExams([]); return; }
-    getPublishedExternalExams().then(setExternalExams).catch(() => setExternalExams([]));
-  }, [ownerUid]);
+    if (!ownerUid || !subscriptionActiveNow || subscriptionLoading) { setExternalExams([]); setExternalExamsError(''); setExternalExamsLoading(false); return; }
+    let cancelled = false;
+    setExternalExamsLoading(true);
+    setExternalExamsError('');
+    getPublishedExternalExams()
+      .then(items => { if (!cancelled) setExternalExams(items.filter(item => item.academicLevel === academicLevel)); })
+      .catch(cause => { if (!cancelled) { setExternalExams([]); setExternalExamsError(cause instanceof Error ? cause.message : 'تعذر تحميل الامتحانات الخارجية.'); } })
+      .finally(() => { if (!cancelled) setExternalExamsLoading(false); });
+    return () => { cancelled = true; };
+  }, [ownerUid, subscriptionActiveNow, subscriptionLoading, academicLevel, externalExamRetry]);
 
 
 
   const refreshQuota = async () => {
+    if (!guardSubscription('إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
     try { setQuota(await getStudentPdfExamQuota()); } catch { /* The server-side limit still protects generation. */ }
   };
 
@@ -78,10 +120,12 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     setError(''); setMessage(''); setResult(null);
     if (!ownerUid) return setError('سجّل الدخول بحساب الطالب قبل إنشاء اختبار PDF.');
     if (subscriptionLoading) return setError('جارٍ التحقق من الاشتراك، حاول بعد لحظات.');
-    if (!subscribed && quota?.freeRemaining !== 1) return setError('استخدمت المحاولة المجانية الوحيدة. اشترك لإنشاء المزيد من الاختبارات.');
-    const selected = Array.from(files).slice(0, subscribed ? MAX_FILES : 1);
-    if (!subscribed && files.length > 1) setMessage('الخطة المجانية تسمح بملف PDF واحد فقط.');
-    else if (subscribed && files.length > MAX_FILES) setMessage('تم اختيار أول خمسة ملفات فقط.');
+    if (!guardSubscription('إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
+    if (!quota) return setError('تعذر التحقق من رصيد إنشاء الاختبارات. أعد تحميل الصفحة وحاول مجدداً.');
+    if (quota.remaining === 0) return setError('وصلت إلى الحد اليومي. تتوفر محاولة جديدة بعد انتهاء نافذة الـ24 ساعة.');
+    const { selected, omitted } = selectFilesWithinQuota(Array.from(files), quota.remaining, MAX_FILES);
+    const selectionNotice = omitted > 0 ? `تم اختيار أول ${selected.length} ملف فقط بحسب الرصيد المتبقي والحد اليومي.` : '';
+    if (selectionNotice) setMessage(selectionNotice);
     if (selected.some(file => (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) || file.size > MAX_FILE_SIZE)) {
       return setError('اختر ملفاً بصيغة PDF وبحجم لا يتجاوز 25 ميجابايت لكل ملف.');
     }
@@ -91,7 +135,11 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       for (const file of selected) {
         const id = await documentId(file, ownerUid);
         const stored = readLocalStudentExam(localStorage, ownerUid, id);
-        if (stored && stored.exam.difficulty === difficulty) { generated.push(stored); continue; }
+        if (stored && stored.exam.difficulty === difficulty) {
+          generated.push(stored);
+          setDocuments(current => mergeDocuments(current, [stored]));
+          continue;
+        }
         const extracted = await extractPdfText(file);
         const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty);
         const now = new Date().toISOString();
@@ -102,6 +150,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         };
         saveLocalStudentExam(localStorage, record);
         generated.push(record);
+        setDocuments(current => mergeDocuments(current, [record]));
       }
       setDocuments(current => mergeDocuments(current, generated));
       const first = generated[0] || null;
@@ -111,7 +160,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         setAnswers(first.answers || []);
         setResult(first.attempts[first.attempts.length - 1] || null);
       } else setAnswers([]);
-      setMessage(`تم إنشاء أو استعادة ${generated.length} اختبار مستقل. محتوى الأسئلة والإجابات والتقدم والنتائج محفوظة على هذا الجهاز فقط.`);
+      setMessage(`${selectionNotice ? `${selectionNotice} ` : ''}تم إنشاء أو استعادة ${generated.length} اختبار مستقل. محتوى الأسئلة والإجابات والتقدم والنتائج محفوظة على هذا الجهاز فقط.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر تحليل الملفات وإنشاء الاختبارات.');
     } finally {
@@ -121,6 +170,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const selectDocument = (document: ExamDocument) => {
+    if (!guardSubscription('فتح الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
     setActiveId(document.id);
     localStorage.setItem(privateExamActiveKey(ownerUid), document.id);
     setAnswers(document.answers || []);
@@ -129,7 +179,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const setAnswer = (questionIndex: number, optionIndex: number, multiple: boolean) => {
-    if (!active) return;
+    if (!active || !guardSubscription('الإجابة عن الاختبارات متاحة بعد تفعيل اشتراك ساري.')) return;
     const next = Array.from({ length: active.exam.questions.length }, (_, index) => [...(answers[index] || [])]);
     const current = next[questionIndex] || [];
     next[questionIndex] = multiple
@@ -142,6 +192,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const submitPrivateAttempt = () => {
+    if (!guardSubscription('تقديم محاولات الاختبار متاح بعد تفعيل اشتراك ساري.')) return;
     if (!active || Array.from({ length: active.exam.questions.length }, (_, index) => answers[index]).some(answer => !Array.isArray(answer) || !answer.length)) {
       return setError('أجب عن كل الأسئلة قبل إرسال المحاولة.');
     }
@@ -154,12 +205,15 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const download = async (answerKey = false) => {
-    if (!active) return;
+    if (!active || !guardSubscription('تنزيل الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
     const mod = await import('html2pdf.js'); const pdf = (mod as any).default || mod;
     const title = answerKey ? 'مفتاح الإجابة' : 'الامتحان';
     const html = `<div dir="rtl" style="font-family:Arial;padding:28px;color:#173f4a"><h1>كنوز طب — ${title}</h1><p>${escapeHtml(active.name)} • مستوى الصعوبة: ${difficultyLabel(active.exam.difficulty || difficulty)}</p>${active.exam.questions.map((question, index) => `<div style="margin:18px 0;border-bottom:1px solid #dcefee;padding-bottom:12px"><b>${index + 1}. ${escapeHtml(question.text)}</b>${answerKey ? `<p>الإجابة الصحيحة: ${question.correct.map(answer => escapeHtml(question.options[answer] || '')).join('، ')}</p><p>${escapeHtml(question.explanation)}</p>` : `<ol>${question.options.map(option => `<li>${escapeHtml(option)}</li>`).join('')}</ol>`}</div>`).join('')}</div>`;
     await pdf().set({ margin: 0, filename: `${active.name.replace(/\.pdf$/i, '')}-${answerKey ? 'answer-key' : 'exam'}.pdf`, html2canvas: { scale: 2 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(html).save();
   };
+
+  if (subscriptionLoading) return <section className="pt-9"><div className="flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-5 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من حالة الاشتراك من الخادم...</div></section>;
+  if (!subscriptionActiveNow) return <section className="pt-9"><div className="mx-auto max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-7 text-center shadow-soft"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#9a6d16]"><LockKeyhole size={29}/></span><h1 className="mt-4 font-display text-2xl text-deep">الاختبارات للمشتركين فقط</h1><p className="mt-3 text-sm leading-7 text-slate-600">لا يمكن بدء الامتحانات الخارجية أو إنشاء أو استعادة اختبارات PDF قبل تفعيل اشتراك ساري. افتح «حسابي» لتقديم طلب الاشتراك.</p></div></section>;
 
   return <section className="pt-9">
     <div className="mb-5">
@@ -172,25 +226,23 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         <div><b className="block text-teal">3. تدرب بذكاء</b><span>تُنشأ أسئلة من محتوى الملف وتجيب عنها داخل المنصة.</span></div>
       </div>
     </div>
-    {subscriptionLoading ? <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-4 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من الاشتراك...</div> : !subscribed && <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#f0d7a0] bg-[#fffaf0] p-4 text-sm text-[#8f691d]"><LockKeyhole size={19}/><span>الخطة المجانية تتيح إنشاء اختبار تلقائي واحد من ملف PDF. اشترك لإنشاء المزيد.</span></div>}
-
-    {externalExams.length > 0 && <div className="mb-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft md:p-7"><div className="mb-4"><span className="text-xs font-bold text-teal">امتحانات خارجية</span><h2 className="mt-1 font-display text-xl">امتحانات Google Form</h2><p className="mt-1 text-xs leading-6 text-slate-500">هذه الامتحانات تفتح في Google Form أو الرابط الخارجي مباشرة، ولا تُحفظ إجاباتها داخل المنصة.</p></div><div className="grid gap-3 md:grid-cols-2">{externalExams.map(item => <div key={item.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mint text-teal"><ExternalLink size={18}/></span><div className="min-w-0 flex-1"><b className="block truncate text-sm">{item.title}</b><small className="mt-1 block text-xs text-slate-500">المستوى {item.academicLevel}</small>{item.description && <p className="mt-2 text-xs leading-6 text-slate-600">{item.description}</p>}</div></div><button type="button" onClick={() => window.open(item.url, '_blank', 'noopener,noreferrer')} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3 text-sm font-bold text-white">ابدأ الامتحان <ExternalLink size={16}/></button></div>)}</div></div>}
+    {(externalExamsLoading || externalExamsError || externalExams.length > 0) && <div className="mb-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft md:p-7"><div className="mb-4"><span className="text-xs font-bold text-teal">امتحانات خارجية</span><h2 className="mt-1 font-display text-xl">امتحانات Google Form</h2><p className="mt-1 text-xs leading-6 text-slate-500">هذه الامتحانات تفتح في Google Form أو الرابط الخارجي مباشرة، ولا تُحفظ إجاباتها داخل المنصة.</p></div>{externalExamsLoading ? <p className="rounded-xl bg-[#f8fbfb] p-4 text-sm text-slate-500" role="status">جارٍ تحميل امتحانات المستوى {academicLevel}...</p> : externalExamsError ? <div className="rounded-xl bg-[#fff0ed] p-4 text-sm text-[#c85f50]" role="alert"><p>{externalExamsError}</p><button type="button" onClick={() => setExternalExamRetry(value => value + 1)} className="mt-3 rounded-xl border border-[#c85f50] px-4 py-2 text-xs font-bold">إعادة المحاولة</button></div> : <div className="grid gap-3 md:grid-cols-2">{externalExams.map(item => <div key={item.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mint text-teal"><ExternalLink size={18}/></span><div className="min-w-0 flex-1"><b className="block truncate text-sm">{item.title}</b><small className="mt-1 block text-xs text-slate-500">المستوى {item.academicLevel}</small>{item.description && <p className="mt-2 text-xs leading-6 text-slate-600">{item.description}</p>}</div></div><ExternalExamLaunch url={item.url} onLaunch={event => { if (!guardSubscription('بدء الامتحانات الخارجية متاح بعد تفعيل اشتراك ساري.')) event.preventDefault(); }}/></div>)}</div>}</div>}
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
-        <button type="button" disabled={subscriptionLoading || loading || (!subscribed && quota?.freeRemaining !== 1) || (subscribed && quota?.remaining === 0)} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" disabled={loading || quotaLoading || !quota || quota.remaining === 0} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
           {loading ? <Loader2 className="animate-spin" size={18}/> : <UploadCloud size={18}/>}إنشاء اختبار تلقائي من PDF
         </button>
         <p className="mt-3 text-sm leading-7 text-deep">أنشئ اختباراتك تلقائياً بمجرد رفع ملف PDF، وسيقوم النظام بتحليل المحتوى وإنشاء أسئلة تعليمية لاختبار مدى فهمك.</p>
         <p className="mt-2 text-xs leading-6 text-slate-600">You can create your own practice exams simply by uploading a PDF file. Our system will automatically analyze the document and generate examination questions for you.</p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs" role="status">
-          <span className="font-bold text-teal">{quotaLoading ? 'جارٍ تحميل رصيد التوليد...' : subscribed ? (quota ? `المحاولات المتبقية اليوم: ${quota.remaining} من ${PDF_GENERATION_LIMIT}` : `الحد اليومي: ${PDF_GENERATION_LIMIT} محاولات خلال 24 ساعة`) : quota?.freeRemaining === 1 ? 'الخطة المجانية: محاولة واحدة لملف PDF' : 'استخدمت محاولتك المجانية. اشترك لإنشاء المزيد'}</span>
+          <span className="font-bold text-teal">{quotaLoading ? 'جارٍ تحميل رصيد التوليد...' : quota ? `المحاولات المتبقية اليوم: ${quota.remaining} من ${PDF_GENERATION_LIMIT}` : 'تعذر التحقق من الرصيد؛ حدّث الصفحة لإعادة المحاولة.'}</span>
           {quota?.remaining === 0 && quota.resetAt && <span className="text-[#b45309]">تتوفر محاولة جديدة بعد {new Date(quota.resetAt).toLocaleString('ar')}</span>}
         </div>
         {quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد اليومي. يمكنك إنشاء اختبارات PDF جديدة بعد انتهاء نافذة الـ24 ساعة.</p>}
-        <input ref={fileInput} type="file" multiple={subscribed} accept="application/pdf,.pdf" className="sr-only" disabled={subscriptionLoading || loading || (!subscribed && quota?.freeRemaining !== 1) || (subscribed && quota?.remaining === 0)} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
+        <input ref={fileInput} type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={loading || quotaLoading || !quota || quota.remaining === 0} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
       </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
-      <button type="button" onClick={() => fileInput.current?.click()} disabled={subscriptionLoading || loading || (!subscribed && quota?.freeRemaining !== 1) || (subscribed && quota?.remaining === 0)} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${(subscribed || quota?.freeRemaining === 1) && !subscriptionLoading && (subscribed ? quota?.remaining !== 0 : true) ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
+      <button type="button" onClick={() => fileInput.current?.click()} disabled={loading || quotaLoading || !quota || quota.remaining === 0} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${quota && quota.remaining > 0 && !quotaLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
         {loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ إنشاء الاختبار من محتوى الملف...' : 'اختر ملف المحاضرة أو الكورس PDF'}</b><small className="mt-1 text-xs text-slate-500">حتى 25 ميجابايت لكل ملف • لا يتم خلط محتوى الملفات</small>
       </button>
     </div>
@@ -201,7 +253,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       <button type="button" onClick={submitPrivateAttempt} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3.5 text-sm font-bold text-white">تصحيح المحاولة محلياً <CheckCircle2 size={17}/></button>
     </div>}
     {active && active.attempts.length > 0 && <div className="mt-5 rounded-3xl border border-[#e4eef0] bg-white p-5 shadow-soft"><h2 className="flex items-center gap-2 font-display text-xl"><History size={20} className="text-teal"/>سجل المحاولات المحلية</h2><div className="mt-3 grid gap-2 sm:grid-cols-3">{active.attempts.map((attempt, index) => <div key={attempt.submittedAt} className="rounded-xl bg-[#f8fbfb] p-3 text-sm">المحاولة {index + 1}<strong className="mr-2 text-teal">{attempt.score}%</strong><small className="mt-1 block text-xs text-slate-500">{new Date(attempt.submittedAt).toLocaleString('ar')}</small></div>)}</div></div>}
-    {result && active && <div className="mt-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft"><h2 className="font-display text-xl">نتيجة المحاولة المحلية: <span className="text-teal">{result.score}%</span></h2><button type="button" onClick={() => { const updated = { ...active, answers: [], updatedAt: new Date().toISOString() }; saveLocalStudentExam(localStorage, updated); setDocuments(current => current.map(document => document.id === active.id ? updated : document)); setAnswers([]); setResult(null); }} className="mt-5 flex items-center gap-2 rounded-xl border border-teal px-4 py-2 text-xs font-bold text-teal"><RefreshCw size={15}/>محاولة تدريب جديدة</button></div>}
+    {result && active && <div className="mt-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft"><h2 className="font-display text-xl">نتيجة المحاولة المحلية: <span className="text-teal">{result.score}%</span></h2><button type="button" onClick={() => { if (!guardSubscription('استئناف التدريب متاح بعد تفعيل اشتراك ساري.')) return; const updated = { ...active, answers: [], updatedAt: new Date().toISOString() }; saveLocalStudentExam(localStorage, updated); setDocuments(current => current.map(document => document.id === active.id ? updated : document)); setAnswers([]); setResult(null); }} className="mt-5 flex items-center gap-2 rounded-xl border border-teal px-4 py-2 text-xs font-bold text-teal"><RefreshCw size={15}/>محاولة تدريب جديدة</button></div>}
   </section>;
 }
 

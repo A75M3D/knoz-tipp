@@ -1,17 +1,17 @@
 import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, auth, firebaseEnabled } from './firebase';
 import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, type User } from 'firebase/auth';
+import { isAdminIdentity } from './adminIdentity';
+export { ADMIN_EMAIL } from './adminIdentity';
 
 export type AppUser = { uid: string; email: string; name: string; photoUrl?: string; coverUrl?: string; isAdmin: boolean; blocked?: boolean; academicLevel?: number };
-export const ADMIN_EMAIL = 'knozsupport@gmail.com';
 
 async function mapUser(user: User): Promise<AppUser> {
   const token = await user.getIdTokenResult();
   let academicLevel: number | undefined;
   let coverUrl: string | undefined;
   let blocked = false;
-  const normalizedEmail = (user.email || '').trim().toLowerCase();
-  const isAdmin = token.claims.admin === true || normalizedEmail === ADMIN_EMAIL;
+  const isAdmin = isAdminIdentity(user.email, user.emailVerified, token.claims.admin);
   if (db) {
     const profile = await getDoc(doc(db, 'users', user.uid));
     academicLevel = Number(profile.data()?.academicLevel || 0) || undefined;

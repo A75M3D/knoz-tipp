@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Edit3, ExternalLink, Link2, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { createExternalExam, deleteExternalExam, getAdminExternalExams, updateExternalExam, type ExternalExamInput, type ExternalExamRecord } from './lib/firestore';
+import { safeExternalExamUrl } from './lib/externalExam';
 
 const emptyForm: ExternalExamInput = { title: '', description: '', url: '', academicLevel: 1, published: true };
 
@@ -19,9 +20,10 @@ export default function ExternalExamManager() {
   const save = async (event: React.FormEvent) => {
     event.preventDefault(); setError(''); setMessage('');
     if (!form.title.trim()) return setError('اكتب عنوان الامتحان.');
-    if (!/^https:\/\//i.test(form.url.trim())) return setError('رابط الامتحان يجب أن يبدأ بـ https://');
+    const url = safeExternalExamUrl(form.url);
+    if (!url) return setError('أدخل رابط HTTPS صالحاً للامتحان.');
     setSaving(true);
-    try { if (editingId) await updateExternalExam(editingId, form); else await createExternalExam(form); await load(); reset(); setMessage(editingId ? 'تم تحديث رابط الامتحان.' : 'تمت إضافة رابط الامتحان ونشره.'); }
+    try { const input = { ...form, title: form.title.trim(), description: form.description.trim(), url }; if (editingId) await updateExternalExam(editingId, input); else await createExternalExam(input); await load(); reset(); setMessage(editingId ? 'تم تحديث رابط الامتحان.' : 'تمت إضافة رابط الامتحان ونشره.'); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'تعذر حفظ رابط الامتحان.'); }
     finally { setSaving(false); }
   };

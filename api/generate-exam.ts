@@ -52,6 +52,13 @@ export default async function handler(req: Request, res: Response) {
     const message = error instanceof Error ? error.message : 'Authentication failed.';
     return jsonResponse(res, message === 'Authentication required.' ? 401 : 403, { error: message });
   }
+  try {
+    await requireActiveSubscription(identity.uid);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Subscription verification failed.';
+    const status = message === 'Active subscription required.' ? 403 : 503;
+    return jsonResponse(res, status, { error: status === 403 ? 'إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.' : 'تعذر التحقق من الاشتراك حالياً.' });
+  }
   if (!process.env.GEMINI_API_KEY) return jsonResponse(res, 503, { error: 'Gemini is not configured on Vercel yet.' });
 
   const body = (req.body || {}) as Record<string, unknown>;
@@ -63,24 +70,15 @@ export default async function handler(req: Request, res: Response) {
   if (!Number.isInteger(requestedQuestions) || requestedQuestions < 1 || requestedQuestions > MAX_QUESTIONS) {
     return jsonResponse(res, 400, { error: `questionCount must be between 1 and ${MAX_QUESTIONS}.` });
   }
-  let subscribed = true;
-  try { await requireActiveSubscription(identity.uid); } catch { subscribed = false; }
-
   let remainingAttempts: number | null = null;
   let quotaResetAt: string | null = null;
   try {
     const { getFirestore } = await import('firebase-admin/firestore');
     const firestore = getFirestore(await getAdminApp()) as unknown as QuotaFirestore;
-    if (subscribed) {
-      const quota = await consumePdfExamGeneration(firestore, identity.uid);
-      if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد اليومي البالغ 5 محاولات لإنشاء اختبار PDF خلال آخر 24 ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
-      remainingAttempts = quota.remaining;
-      quotaResetAt = quota.resetAt;
-    } else {
-      const quota = await consumeFreePdfExamGeneration(firestore, identity.uid);
-      if (!quota.allowed) return jsonResponse(res, 429, { error: 'استخدمت المحاولة المجانية الوحيدة لإنشاء اختبار PDF. اشترك لإنشاء المزيد من الاختبارات.' });
-      remainingAttempts = 0;
-    }
+    const quota = await consumePdfExamGeneration(firestore, identity.uid);
+    if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد اليومي البالغ 5 محاولات لإنشاء اختبار PDF خلال آخر 24 ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
+    remainingAttempts = quota.remaining;
+    quotaResetAt = quota.resetAt;
   } catch {
     // Fail closed: if the server cannot check/record the limit, do not call the AI provider.
     return jsonResponse(res, 503, { error: 'تعذر التحقق من حد إنشاء اختبارات PDF حالياً. حاول مرة أخرى لاحقاً.' });
@@ -110,4 +108,4 @@ export default async function handler(req: Request, res: Response) {
     return jsonResponse(res, 502, { error: error instanceof Error ? error.message : 'Could not generate the exam.' });
   }
 }
-import { consumeFreePdfExamGeneration, consumePdfExamGeneration, type QuotaFirestore } from './_pdfExamQuota.js';
+import { consumePdfExamGeneration, type QuotaFirestore } from './_pdfExamQuota.js';

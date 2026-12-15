@@ -37,25 +37,43 @@ export function normalizeFirebasePrivateKey(raw: string | undefined): string | u
 export type VerifiedIdentity = { uid: string; isAdmin: boolean };
 const ADMIN_EMAIL = 'knozsupport@gmail.com';
 
+export function isAdminIdentity(decoded: { admin?: unknown; email?: unknown; email_verified?: unknown }) {
+  const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
+  return decoded.admin === true || (decoded.email_verified === true && email === ADMIN_EMAIL);
+}
+
 export async function requireIdentity(req: { headers?: Record<string, string | string[] | undefined> }): Promise<VerifiedIdentity> {
   const raw = req.headers?.authorization;
   const authorization = Array.isArray(raw) ? raw[0] : raw;
   if (!authorization?.startsWith('Bearer ')) throw new Error('Authentication required.');
   const { getAuth } = await import('firebase-admin/auth');
   const decoded = await getAuth(await getAdminApp()).verifyIdToken(authorization.slice(7));
-  const email = typeof decoded.email === 'string' ? decoded.email.trim().toLowerCase() : '';
-  return { uid: decoded.uid, isAdmin: decoded.admin === true || email === ADMIN_EMAIL };
+  return { uid: decoded.uid, isAdmin: isAdminIdentity(decoded) };
 }
 
 export async function requireActiveSubscription(uid: string) {
   const { getFirestore } = await import('firebase-admin/firestore');
   const snapshot = await getFirestore(await getAdminApp()).doc(`subscriptions/${uid}`).get();
   if (!snapshot.exists) throw new Error('Active subscription required.');
-  const data = snapshot.data() as { status?: unknown; endsAt?: unknown };
-  const endsAt = data.endsAt instanceof Date
-    ? data.endsAt.getTime()
-    : data.endsAt && typeof data.endsAt === 'object' && 'toMillis' in data.endsAt && typeof (data.endsAt as { toMillis?: unknown }).toMillis === 'function'
-      ? (data.endsAt as { toMillis: () => number }).toMillis()
-      : new Date(String(data.endsAt || '')).getTime();
-  if (data.status !== 'active' || !Number.isFinite(endsAt) || endsAt < Date.now()) throw new Error('Active subscription required.');
+  if (!isActiveSubscriptionData(snapshot.data() as { status?: unknown; startsAt?: unknown; endsAt?: unknown })) throw new Error('Active subscription required.');
+}
+
+function timestampMillis(value: unknown): number | null {
+  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
+  if (value && typeof value === 'object' && 'toMillis' in value && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
+    const result = (value as { toMillis: () => number }).toMillis();
+    return Number.isFinite(result) ? result : null;
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const result = new Date(value).getTime();
+    return Number.isFinite(result) ? result : null;
+  }
+  return null;
+}
+
+export function isActiveSubscriptionData(data: { status?: unknown; startsAt?: unknown; endsAt?: unknown }, now = Date.now()) {
+  if (data.status !== 'active') return false;
+  const startsAt = timestampMillis(data.startsAt);
+  const endsAt = timestampMillis(data.endsAt);
+  return startsAt !== null && startsAt <= now && endsAt !== null && endsAt > now;
 }

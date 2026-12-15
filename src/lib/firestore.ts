@@ -4,6 +4,7 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { getCurrentUserIdToken } from './auth';
 import { apiErrorMessage } from './apiErrors';
 import type { Subject } from './data';
+import { safeExternalExamUrl } from './externalExam';
 
 export type MaterialInput = { name: string; description: string; videoUrl: string; pdfUrl: string; imageUrl: string; lessons: number };
 export type CourseAdminInput = { title: string; titleEn: string; courseId: string; description: string; videoUrl: string; pdfLinks: Array<{ title: string; url: string }>; imageUrl: string; totalVideos: number; sortOrder: number; isFree: boolean; academicLevel: number };
@@ -27,7 +28,25 @@ export async function getAdminInvoices(): Promise<AdminInvoice[]> { if (!db || !
 function externalExamDocument(input: ExternalExamInput) { return { title: input.title.trim(), description: input.description.trim(), url: input.url.trim(), academicLevel: Number(input.academicLevel) || 1, published: Boolean(input.published), updatedAt: new Date().toISOString() }; }
 function mapExternalExam(item: { id: string; data: () => DocumentData }): ExternalExamRecord { const data = item.data() as Record<string, any>; return { id: item.id, title: String(data.title || 'امتحان خارجي'), description: String(data.description || ''), url: String(data.url || ''), academicLevel: Number(data.academicLevel || 1), published: Boolean(data.published), createdAt: data.createdAt, updatedAt: data.updatedAt }; }
 export async function getAdminExternalExams(): Promise<ExternalExamRecord[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(query(collection(db, 'externalExams'), orderBy('updatedAt', 'desc'))); return snapshot.docs.map(mapExternalExam); }
-export async function getPublishedExternalExams(): Promise<ExternalExamRecord[]> { if (!db || !firebaseEnabled) return []; const snapshot = await getDocs(query(collection(db, 'externalExams'), where('published', '==', true))); return snapshot.docs.map(mapExternalExam).sort((a, b) => a.academicLevel - b.academicLevel || a.title.localeCompare(b.title, 'ar')); }
+export async function getPublishedExternalExams(): Promise<ExternalExamRecord[]> {
+  const token = await getCurrentUserIdToken();
+  const response = await fetch('/api/student-external-exams', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  const payload = await response.json().catch(() => ({})) as { exams?: unknown; error?: unknown };
+  if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر تحميل الامتحانات الخارجية.'));
+  if (!Array.isArray(payload.exams)) throw new Error('استجابة الامتحانات الخارجية غير صالحة.');
+  return payload.exams.flatMap((value): ExternalExamRecord[] => {
+    if (!value || typeof value !== 'object') return [];
+    const data = value as Record<string, unknown>;
+    const url = safeExternalExamUrl(data.url);
+    if (!url || data.published !== true) return [];
+    return [{
+      id: String(data.id || ''), title: String(data.title || 'امتحان خارجي'), description: String(data.description || ''),
+      url, academicLevel: Number(data.academicLevel) || 1, published: true,
+      ...(typeof data.createdAt === 'string' ? { createdAt: data.createdAt } : {}),
+      ...(typeof data.updatedAt === 'string' ? { updatedAt: data.updatedAt } : {}),
+    }];
+  }).sort((a, b) => a.academicLevel - b.academicLevel || a.title.localeCompare(b.title, 'ar'));
+}
 export async function createExternalExam(input: ExternalExamInput) { if (!db || !firebaseEnabled) throw new Error('Firestore غير متاح حالياً.'); await addDoc(collection(db, 'externalExams'), { ...externalExamDocument(input), createdAt: new Date().toISOString() }); return true; }
 export async function updateExternalExam(id: string, input: ExternalExamInput) { if (!db || !firebaseEnabled) throw new Error('Firestore غير متاح حالياً.'); await updateDoc(doc(db, 'externalExams', id), externalExamDocument(input)); return true; }
 export async function deleteExternalExam(id: string) { if (!db || !firebaseEnabled) throw new Error('Firestore غير متاح حالياً.'); await deleteDoc(doc(db, 'externalExams', id)); return true; }
@@ -64,13 +83,13 @@ export async function getCourses(): Promise<Subject[]> {
 
 
 
-export type StudentPdfExamQuota = { used: number; remaining: number; resetAt: string | null; freeUsed: boolean; freeRemaining: number };
+export type StudentPdfExamQuota = { used: number; remaining: number; resetAt: string | null };
 export async function getStudentPdfExamQuota(): Promise<StudentPdfExamQuota> {
   const token = await getCurrentUserIdToken();
   const response = await fetch('/api/student-exam-quota', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر التحقق من رصيد المحاولات.'));
-  return { used: Number(payload.used) || 0, remaining: Math.max(0, Math.min(5, Number(payload.remaining) || 0)), resetAt: typeof payload.resetAt === 'string' ? payload.resetAt : null, freeUsed: payload.freeUsed === true, freeRemaining: payload.freeUsed === true ? 0 : 1 };
+  return { used: Number(payload.used) || 0, remaining: Math.max(0, Math.min(5, Number(payload.remaining) || 0)), resetAt: typeof payload.resetAt === 'string' ? payload.resetAt : null };
 }
 
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }

@@ -48,9 +48,13 @@ export function toIsoDate(value: unknown): string {
   }
   return '';
 }
+export function isSubscriptionWindowActive(startsAtValue: string | null | undefined, endsAtValue: string | null | undefined, now = Date.now()) {
+  const startsAt = startsAtValue ? new Date(startsAtValue).getTime() : NaN;
+  const endsAt = endsAtValue ? new Date(endsAtValue).getTime() : NaN;
+  return Number.isFinite(startsAt) && startsAt <= now && Number.isFinite(endsAt) && endsAt > now;
+}
 export function isSubscriptionActive(invoice: SubscriptionInvoice | null, now = Date.now()) {
-  const endsAt = invoice ? new Date(invoice.endsAt).getTime() : NaN;
-  return Boolean(invoice && invoice.status === 'paid' && Number.isFinite(endsAt) && endsAt > now);
+  return Boolean(invoice && invoice.status === 'paid' && isSubscriptionWindowActive(invoice.startsAt, invoice.endsAt, now));
 }
 export function makeInvoice(input: Omit<SubscriptionInvoice, 'id'|'invoiceNumber'|'issuedAt'|'status'>): SubscriptionInvoice { const issuedAt = new Date().toISOString(); const invoiceNumber = `KNOZ-${issuedAt.slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`; return { ...input, id: `${Date.now()}`, invoiceNumber, issuedAt, status: 'paid' }; }
 export function readRequests(): SubscriptionRequest[] { try { return JSON.parse(localStorage.getItem(requestsKey()) || '[]'); } catch { return []; } }
