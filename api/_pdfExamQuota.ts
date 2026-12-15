@@ -1,7 +1,7 @@
 export const PDF_EXAM_GENERATION_LIMIT = 5;
 export const PDF_EXAM_GENERATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-export type PdfExamQuota = { used: number; remaining: number; resetAt: string | null };
+export type PdfExamQuota = { used: number; remaining: number; resetAt: string | null; freeUsed?: boolean; freeRemaining?: number };
 export type QuotaDocumentSnapshot = { exists: boolean; data: () => Record<string, unknown> | undefined };
 export type QuotaDocumentReference = { path: string };
 export type QuotaTransaction = {
@@ -63,7 +63,20 @@ export async function consumePdfExamGeneration(firestore: QuotaFirestore, uid: s
   });
 }
 
+export async function consumeFreePdfExamGeneration(firestore: QuotaFirestore, uid: string, now = Date.now()) {
+  const reference = firestore.doc(`pdfExamUsage/${uid}`);
+  return firestore.runTransaction(async transaction => {
+    const snapshot = await transaction.get(reference);
+    const freeUsed = snapshot.exists && snapshot.data()?.freeUsed === true;
+    if (freeUsed) return { allowed: false as const, freeUsed: true, freeRemaining: 0 };
+    transaction.set(reference, { freeUsed: true, updatedAt: new Date(now) }, { merge: true });
+    return { allowed: true as const, freeUsed: true, freeRemaining: 0 };
+  });
+}
+
 export async function readPdfExamQuota(firestore: Pick<QuotaFirestore, 'doc' | 'get'>, uid: string, now = Date.now()) {
   const snapshot = await firestore.get(firestore.doc(`pdfExamUsage/${uid}`));
-  return pdfExamQuotaFromTimestamps(snapshot.exists ? snapshot.data()?.requestTimestamps : [], now);
+  const quota = pdfExamQuotaFromTimestamps(snapshot.exists ? snapshot.data()?.requestTimestamps : [], now);
+  const freeUsed = snapshot.exists && snapshot.data()?.freeUsed === true;
+  return { ...quota, freeUsed, freeRemaining: freeUsed ? 0 : 1 };
 }

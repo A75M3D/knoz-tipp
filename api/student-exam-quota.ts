@@ -1,4 +1,4 @@
-import { getAdminApp, requireActiveSubscription, requireIdentity } from './_auth.js';
+import { getAdminApp, requireIdentity } from './_auth.js';
 import { readPdfExamQuota, type QuotaFirestore } from './_pdfExamQuota.js';
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined> };
@@ -11,7 +11,6 @@ export default async function handler(req: Request, res: Response) {
   try {
     identity = await requireIdentity(req);
     if (identity.isAdmin) return send(res, 403, { error: 'Student quota endpoint only.' });
-    await requireActiveSubscription(identity.uid);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Authentication required.';
     return send(res, message === 'Active subscription required.' ? 403 : 401, { error: message });
@@ -19,7 +18,8 @@ export default async function handler(req: Request, res: Response) {
   try {
     const { getFirestore } = await import('firebase-admin/firestore');
     const firestore = getFirestore(await getAdminApp()) as unknown as QuotaFirestore;
-    return send(res, 200, await readPdfExamQuota(firestore, identity.uid));
+    const quota = await readPdfExamQuota(firestore, identity.uid);
+    return send(res, 200, { ...quota, subscribed: false });
   } catch (error) {
     return send(res, 500, { error: error instanceof Error ? error.message : 'تعذر التحقق من رصيد المحاولات.' });
   }

@@ -52,7 +52,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   }, [ownerUid]);
 
   useEffect(() => {
-    if (subscriptionLoading || !subscribed || !ownerUid) { setQuota(null); return; }
+    if (subscriptionLoading || !ownerUid) { setQuota(null); return; }
     let cancelled = false;
     setQuotaLoading(true);
     getStudentPdfExamQuota()
@@ -78,9 +78,10 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     setError(''); setMessage(''); setResult(null);
     if (!ownerUid) return setError('سجّل الدخول بحساب الطالب قبل إنشاء اختبار PDF.');
     if (subscriptionLoading) return setError('جارٍ التحقق من الاشتراك، حاول بعد لحظات.');
-    if (!subscribed) return setError('الاختبارات الخاصة متاحة للمشتركين فقط.');
-    const selected = Array.from(files).slice(0, MAX_FILES);
-    if (files.length > MAX_FILES) setMessage('تم اختيار أول خمسة ملفات فقط.');
+    if (!subscribed && quota?.freeRemaining !== 1) return setError('استخدمت المحاولة المجانية الوحيدة. اشترك لإنشاء المزيد من الاختبارات.');
+    const selected = Array.from(files).slice(0, subscribed ? MAX_FILES : 1);
+    if (!subscribed && files.length > 1) setMessage('الخطة المجانية تسمح بملف PDF واحد فقط.');
+    else if (subscribed && files.length > MAX_FILES) setMessage('تم اختيار أول خمسة ملفات فقط.');
     if (selected.some(file => (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) || file.size > MAX_FILE_SIZE)) {
       return setError('اختر ملفاً بصيغة PDF وبحجم لا يتجاوز 25 ميجابايت لكل ملف.');
     }
@@ -171,25 +172,25 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         <div><b className="block text-teal">3. تدرب بذكاء</b><span>تُنشأ أسئلة من محتوى الملف وتجيب عنها داخل المنصة.</span></div>
       </div>
     </div>
-    {subscriptionLoading ? <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-4 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من الاشتراك...</div> : !subscribed && <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#f0d7a0] bg-[#fffaf0] p-4 text-sm text-[#8f691d]"><LockKeyhole size={19}/><span>الاختبارات الخاصة متاحة للمشتركين فقط.</span></div>}
+    {subscriptionLoading ? <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-4 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من الاشتراك...</div> : !subscribed && <div className="mb-5 flex items-center gap-3 rounded-2xl border border-[#f0d7a0] bg-[#fffaf0] p-4 text-sm text-[#8f691d]"><LockKeyhole size={19}/><span>الخطة المجانية تتيح إنشاء اختبار تلقائي واحد من ملف PDF. اشترك لإنشاء المزيد.</span></div>}
 
     {externalExams.length > 0 && <div className="mb-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft md:p-7"><div className="mb-4"><span className="text-xs font-bold text-teal">امتحانات خارجية</span><h2 className="mt-1 font-display text-xl">امتحانات Google Form</h2><p className="mt-1 text-xs leading-6 text-slate-500">هذه الامتحانات تفتح في Google Form أو الرابط الخارجي مباشرة، ولا تُحفظ إجاباتها داخل المنصة.</p></div><div className="grid gap-3 md:grid-cols-2">{externalExams.map(item => <div key={item.id} className="rounded-2xl border border-[#e4eef0] bg-[#f8ffff] p-4"><div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-mint text-teal"><ExternalLink size={18}/></span><div className="min-w-0 flex-1"><b className="block truncate text-sm">{item.title}</b><small className="mt-1 block text-xs text-slate-500">المستوى {item.academicLevel}</small>{item.description && <p className="mt-2 text-xs leading-6 text-slate-600">{item.description}</p>}</div></div><button type="button" onClick={() => window.open(item.url, '_blank', 'noopener,noreferrer')} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3 text-sm font-bold text-white">ابدأ الامتحان <ExternalLink size={16}/></button></div>)}</div></div>}
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
-        <button type="button" disabled={!subscribed || subscriptionLoading || loading || quota?.remaining === 0} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" disabled={subscriptionLoading || loading || (!subscribed && quota?.freeRemaining !== 1) || (subscribed && quota?.remaining === 0)} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
           {loading ? <Loader2 className="animate-spin" size={18}/> : <UploadCloud size={18}/>}إنشاء اختبار تلقائي من PDF
         </button>
         <p className="mt-3 text-sm leading-7 text-deep">أنشئ اختباراتك تلقائياً بمجرد رفع ملف PDF، وسيقوم النظام بتحليل المحتوى وإنشاء أسئلة تعليمية لاختبار مدى فهمك.</p>
         <p className="mt-2 text-xs leading-6 text-slate-600">You can create your own practice exams simply by uploading a PDF file. Our system will automatically analyze the document and generate examination questions for you.</p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs" role="status">
-          <span className="font-bold text-teal">{quotaLoading ? 'جارٍ تحميل رصيد اليوم...' : quota ? `المحاولات المتبقية اليوم: ${quota.remaining} من ${PDF_GENERATION_LIMIT}` : `الحد اليومي: ${PDF_GENERATION_LIMIT} محاولات خلال 24 ساعة`}</span>
+          <span className="font-bold text-teal">{quotaLoading ? 'جارٍ تحميل رصيد التوليد...' : subscribed ? (quota ? `المحاولات المتبقية اليوم: ${quota.remaining} من ${PDF_GENERATION_LIMIT}` : `الحد اليومي: ${PDF_GENERATION_LIMIT} محاولات خلال 24 ساعة`) : quota?.freeRemaining === 1 ? 'الخطة المجانية: محاولة واحدة لملف PDF' : 'استخدمت محاولتك المجانية. اشترك لإنشاء المزيد'}</span>
           {quota?.remaining === 0 && quota.resetAt && <span className="text-[#b45309]">تتوفر محاولة جديدة بعد {new Date(quota.resetAt).toLocaleString('ar')}</span>}
         </div>
         {quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد اليومي. يمكنك إنشاء اختبارات PDF جديدة بعد انتهاء نافذة الـ24 ساعة.</p>}
-        <input ref={fileInput} type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={!subscribed || subscriptionLoading || loading || quota?.remaining === 0} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
+        <input ref={fileInput} type="file" multiple={subscribed} accept="application/pdf,.pdf" className="sr-only" disabled={subscriptionLoading || loading || (!subscribed && quota?.freeRemaining !== 1) || (subscribed && quota?.remaining === 0)} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
       </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
-      <button type="button" onClick={() => fileInput.current?.click()} disabled={!subscribed || subscriptionLoading || loading || quota?.remaining === 0} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${subscribed && !subscriptionLoading && quota?.remaining !== 0 ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
+      <button type="button" onClick={() => fileInput.current?.click()} disabled={subscriptionLoading || loading || (!subscribed && quota?.freeRemaining !== 1) || (subscribed && quota?.remaining === 0)} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${(subscribed || quota?.freeRemaining === 1) && !subscriptionLoading && (subscribed ? quota?.remaining !== 0 : true) ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
         {loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ إنشاء الاختبار من محتوى الملف...' : 'اختر ملف المحاضرة أو الكورس PDF'}</b><small className="mt-1 text-xs text-slate-500">حتى 25 ميجابايت لكل ملف • لا يتم خلط محتوى الملفات</small>
       </button>
     </div>
