@@ -24,8 +24,8 @@ function mergeDocuments(existing: ExamDocument[], added: ExamDocument[]) {
   return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export default function StudentExamStudio({ subscribed, subscriptionLoading = false }: { subscribed: boolean; subscriptionLoading?: boolean }) {
-  const ownerUid = getStoredUser()?.uid || '';
+export default function StudentExamStudio({ subscribed, subscriptionLoading = false, userUid }: { subscribed: boolean; subscriptionLoading?: boolean; userUid?: string }) {
+  const ownerUid = userUid || getStoredUser()?.uid || '';
   const fileInput = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<ExamDocument[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
