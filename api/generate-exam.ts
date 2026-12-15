@@ -1,5 +1,5 @@
 import { getAdminApp, requireActiveSubscription, requireIdentity } from './_auth.js';
-import { generateWithGemini, generateWithOpenRouter, hasOpenRouterKeys, InvalidGeneratedOutputError, shouldFallbackToOpenRouter } from './_aiProviders.js';
+import { generateWithGemini, InvalidGeneratedOutputError } from './_aiProviders.js';
 
 export const config = { runtime: 'nodejs', maxDuration: 180 };
 
@@ -71,7 +71,7 @@ export default async function handler(req: Request, res: Response) {
     const status = message === 'Active subscription required.' ? 403 : 503;
     return jsonResponse(res, status, { error: status === 403 ? 'إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.' : 'تعذر التحقق من الاشتراك حالياً.' });
   }
-  if (!process.env.GEMINI_API_KEY?.trim() && !hasOpenRouterKeys()) return jsonResponse(res, 503, { error: 'لم يتم إعداد أي مزود للذكاء الاصطناعي على الخادم.' });
+  if (!process.env.GEMINI_API_KEY?.trim()) return jsonResponse(res, 503, { error: 'لم يتم إعداد مفتاح Gemini على الخادم.' });
 
   const body = (req.body || {}) as Record<string, unknown>;
   const sourceText = typeof body.sourceText === 'string' ? body.sourceText.trim() : '';
@@ -106,24 +106,9 @@ export default async function handler(req: Request, res: Response) {
   ].join('\n\n');
 
   try {
-    let result: { questions: ExamQuestion[] };
-    let generatedBy: string;
-    if (!process.env.GEMINI_API_KEY?.trim()) {
-      const fallback = await generateWithOpenRouter(prompt, identity.uid, requestedQuestions);
-      result = parseJson(fallback.text, requestedQuestions);
-      generatedBy = `OpenRouter (${fallback.model})`;
-    } else {
-      try {
-        const text = await generateWithGemini(prompt);
-        result = parseJson(text, requestedQuestions);
-        generatedBy = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-      } catch (error) {
-        if (!shouldFallbackToOpenRouter(error) || !hasOpenRouterKeys()) throw error;
-        const fallback = await generateWithOpenRouter(prompt, identity.uid, requestedQuestions);
-        result = parseJson(fallback.text, requestedQuestions);
-        generatedBy = `OpenRouter (${fallback.model})`;
-      }
-    }
+    const text = await generateWithGemini(prompt);
+    const result = parseJson(text, requestedQuestions);
+    const generatedBy = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
     return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy, ownerUid: identity.uid, remainingAttempts, quotaResetAt });
   } catch (error) {
     const failure = error as { status?: number; provider?: string };
