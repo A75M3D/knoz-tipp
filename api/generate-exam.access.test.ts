@@ -9,7 +9,7 @@ const quotaMocks = vi.hoisted(() => ({ consumePdfExamGeneration: vi.fn() }));
 vi.mock('./_auth.js', () => authMocks);
 vi.mock('./_pdfExamQuota.js', () => quotaMocks);
 
-import handler from './generate-exam';
+import handler from './generate-exam.js';
 
 function response() {
   const result: { statusCode?: number; body?: unknown } = {};

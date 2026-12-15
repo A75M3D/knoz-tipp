@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isActiveSubscriptionData, isAdminIdentity } from './_auth';
+import { isActiveSubscriptionData, isAdminIdentity } from './_auth.js';
 
 const now = Date.UTC(2026, 11, 15, 10, 0, 0);
 
