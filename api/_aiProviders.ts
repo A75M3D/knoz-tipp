@@ -55,16 +55,14 @@ function openRouterChainTimeoutMs() {
 
 function openRouterKeys() {
   const keys: Array<{ slot: string; key: string }> = [];
+  const baseKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (baseKey) keys.push({ slot: '0', key: baseKey });
   for (let slot = 1; slot <= 32; slot += 1) {
     const key = process.env[`OPENROUTER_API_KEY_${slot}`]?.trim();
     if (key) keys.push({ slot: String(slot), key });
   }
-  // Backward compatibility: use the unsuffixed key only when no numbered slots exist.
-  if (keys.length === 0) {
-    const key = process.env.OPENROUTER_API_KEY?.trim();
-    if (key) keys.push({ slot: 'legacy', key });
-  }
-  return keys;
+  // Include the unsuffixed key as slot 0 alongside numbered keys; ignore duplicate secrets.
+  return keys.filter((candidate, index) => keys.findIndex(item => item.key === candidate.key) === index);
 }
 
 export function hasOpenRouterKeys() {
