@@ -1,5 +1,5 @@
-export const PDF_EXAM_GENERATION_LIMIT = 5;
-export const PDF_EXAM_GENERATION_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const PDF_EXAM_GENERATION_LIMIT = 10;
+export const PDF_EXAM_GENERATION_WINDOW_MS = 60 * 60 * 1000;
 
 export type PdfExamQuota = { used: number; remaining: number; resetAt: string | null };
 export type QuotaDocumentSnapshot = { exists: boolean; data: () => Record<string, unknown> | undefined };
