@@ -142,3 +142,22 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 .dark main button:not(.bg-teal):not([aria-current="page"]){color:#d3e4e6}
 .dark main button.bg-teal{background:linear-gradient(135deg,#0b9aa3,#087f8c)!important;color:#fff!important}
 .dark main [role="alert"],.dark main [role="status"]{color:#e6f4f2}
+
+/* Mobile layout safety: cards and text must stay inside the viewport. */
+@media (max-width:640px){
+  .app-shell,main{width:100%;max-width:100%;min-width:0}
+  main{padding-bottom:6.5rem!important}
+  main section,main>div,main article,main form{min-width:0;max-width:100%}
+  main .grid>* ,main .flex>*{min-width:0}
+  main h1,main h2,main h3,main h4,main p,main b,main strong,main small,main label,main span{overflow-wrap:anywhere;word-break:normal}
+  main input,main select,main textarea{width:100%;min-width:0;max-width:100%}
+  main img,main svg{max-width:100%}
+  main [class*="rounded-2xl"],main [class*="rounded-3xl"],main .profile-card,main .competition-card{box-sizing:border-box;max-width:100%}
+  main .profile-hero{overflow:hidden}
+  main .overflow-hidden{max-width:100%}
+  main .whitespace-nowrap{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  main .overflow-x-auto{max-width:100%;overscroll-behavior-inline:contain}
+  .profile-page{padding-inline:0}
+  .profile-page .profile-stat{padding:.8rem}
+  .profile-page .profile-card{padding:1rem}
+}
