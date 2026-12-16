@@ -37,6 +37,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<Attempt | null>(null);
+  const [scoreNotice, setScoreNotice] = useState<Attempt | null>(null);
   const [quota, setQuota] = useState<StudentPdfExamQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [subscriptionNow, setSubscriptionNow] = useState(() => Date.now());
@@ -69,7 +70,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   }, [subscriptionStartsAt, subscriptionEndsAt, subscribed]);
 
   useEffect(() => {
-    if (!ownerUid) { setDocuments([]); setActiveId(null); setAnswers([]); setResult(null); return; }
+    if (!ownerUid) { setDocuments([]); setActiveId(null); setAnswers([]); setResult(null); setScoreNotice(null); return; }
     const restored = loadLocalStudentExams(localStorage, ownerUid);
     setDocuments(restored);
     const previousId = localStorage.getItem(privateExamActiveKey(ownerUid));
@@ -77,6 +78,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     setActiveId(restoredActive?.id || null);
     setAnswers(restoredActive?.answers || []);
     setResult(restoredActive?.attempts[restoredActive.attempts.length - 1] || null);
+    setScoreNotice(null);
   }, [ownerUid]);
 
   useEffect(() => {
@@ -100,7 +102,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
 
   const chooseFiles = async (files: FileList | null) => {
     if (!files?.length) return;
-    setError(''); setMessage(''); setResult(null);
+    setError(''); setMessage(''); setResult(null); setScoreNotice(null);
     if (!ownerUid) return setError('سجّل الدخول بحساب الطالب قبل إنشاء اختبار PDF.');
     if (subscriptionLoading) return setError('جارٍ التحقق من الاشتراك، حاول بعد لحظات.');
     if (!guardSubscription('إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
@@ -141,7 +143,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       if (first) {
         localStorage.setItem(privateExamActiveKey(ownerUid), first.id);
         setAnswers(first.answers || []);
-        setResult(first.attempts[first.attempts.length - 1] || null);
+        setResult(first.attempts[first.attempts.length - 1] || null); setScoreNotice(null);
       } else setAnswers([]);
       setMessage(`${selectionNotice ? `${selectionNotice} ` : ''}تم إنشاء أو استعادة ${generated.length} اختبار مستقل. محتوى الأسئلة والإجابات والتقدم والنتائج محفوظة على هذا الجهاز فقط.`);
     } catch (cause) {
@@ -157,7 +159,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     setActiveId(document.id);
     localStorage.setItem(privateExamActiveKey(ownerUid), document.id);
     setAnswers(document.answers || []);
-    setResult(document.attempts[document.attempts.length - 1] || null);
+    setResult(document.attempts[document.attempts.length - 1] || null); setScoreNotice(null);
     setError('');
   };
 
@@ -184,7 +186,19 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     const updated: ExamDocument = { ...active, answers: [], attempts: [...active.attempts, attempt], updatedAt: new Date().toISOString() };
     saveLocalStudentExam(localStorage, updated);
     setDocuments(current => current.map(document => document.id === active.id ? updated : document));
-    setResult(attempt); setAnswers([]); setError(''); setMessage(`تم تصحيح المحاولة محلياً. نتيجتك ${attempt.score}%.`);
+    setResult(attempt); setScoreNotice(attempt); setAnswers([]); setError(''); setMessage('تم تصحيح المحاولة محلياً. يمكنك مراجعة الإجابات أدناه ثم إعادة المحاولة.');
+  };
+
+  const retryAttempt = () => {
+    if (!active || !guardSubscription('استئناف التدريب متاح بعد تفعيل اشتراك ساري.')) return;
+    const updated = { ...active, answers: [], updatedAt: new Date().toISOString() };
+    saveLocalStudentExam(localStorage, updated);
+    setDocuments(current => current.map(document => document.id === active.id ? updated : document));
+    setAnswers([]);
+    setResult(null);
+    setScoreNotice(null);
+    setError('');
+    setMessage('ابدأ محاولة جديدة، وبالتوفيق.');
   };
 
   const download = async (answerKey = false) => {
@@ -232,11 +246,12 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     {(message || error) && <div className={`mt-4 flex items-start gap-2 rounded-xl p-3 text-xs leading-6 ${error ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-mint text-deep'}`} role={error ? 'alert' : 'status'}>{error ? <AlertTriangle size={17}/> : <CheckCircle2 size={17}/>}<span>{error || message}</span></div>}
     {documents.length > 0 && <div className="mt-5 grid gap-3 md:grid-cols-3">{documents.map(document => <button type="button" key={document.id} onClick={() => selectDocument(document)} className={`rounded-2xl border p-4 text-right ${document.id === activeId ? 'border-teal bg-mint' : 'border-[#e4eef0] bg-white'}`}><FileText className="text-teal" size={20}/><b className="mt-2 block truncate text-sm">{document.name}</b><small className="text-xs text-slate-500">{document.exam.questions.length} أسئلة • {document.attempts.length} محاولة تدريب محفوظة محلياً</small></button>)}</div>}
     {active && <div className="mt-5 rounded-3xl border border-[#e4eef0] bg-white p-5 shadow-soft"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><FileText className="text-teal" size={20}/><div><b className="block truncate text-sm">{active.name}</b><small className="text-xs text-slate-500">{active.exam.questions.length} أسئلة • جميع بيانات التدريب محفوظة محلياً</small></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void download(false)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>الامتحان PDF</button><button type="button" onClick={() => void download(true)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>مفتاح الإجابة</button></div></div>
-      <div className="space-y-5">{active.exam.questions.map((question, index) => <Question key={`${active.id}-${index}`} question={question} index={index} value={answers[index] || []} onChange={option => setAnswer(index, option, question.type === 'multiple')}/>)}</div>
-      <button type="button" onClick={submitPrivateAttempt} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3.5 text-sm font-bold text-white">تصحيح المحاولة محلياً <CheckCircle2 size={17}/></button>
+      {!result && <><div className="space-y-5">{active.exam.questions.map((question, index) => <Question key={`${active.id}-${index}`} question={question} index={index} value={answers[index] || []} onChange={option => setAnswer(index, option, question.type === 'multiple')}/>)}</div>
+      <button type="button" onClick={submitPrivateAttempt} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3.5 text-sm font-bold text-white">تقديم الاختبار وتصحيحه <CheckCircle2 size={17}/></button></>}
     </div>}
     {active && active.attempts.length > 0 && <div className="mt-5 rounded-3xl border border-[#e4eef0] bg-white p-5 shadow-soft"><h2 className="flex items-center gap-2 font-display text-xl"><History size={20} className="text-teal"/>سجل المحاولات المحلية</h2><div className="mt-3 grid gap-2 sm:grid-cols-3">{active.attempts.map((attempt, index) => <div key={attempt.submittedAt} className="rounded-xl bg-[#f8fbfb] p-3 text-sm">المحاولة {index + 1}<strong className="mr-2 text-teal">{attempt.score}%</strong><small className="mt-1 block text-xs text-slate-500">{new Date(attempt.submittedAt).toLocaleString('ar')}</small></div>)}</div></div>}
-    {result && active && <div className="mt-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft"><h2 className="font-display text-xl">نتيجة المحاولة المحلية: <span className="text-teal">{result.score}%</span></h2><button type="button" onClick={() => { if (!guardSubscription('استئناف التدريب متاح بعد تفعيل اشتراك ساري.')) return; const updated = { ...active, answers: [], updatedAt: new Date().toISOString() }; saveLocalStudentExam(localStorage, updated); setDocuments(current => current.map(document => document.id === active.id ? updated : document)); setAnswers([]); setResult(null); }} className="mt-5 flex items-center gap-2 rounded-xl border border-teal px-4 py-2 text-xs font-bold text-teal"><RefreshCw size={15}/>محاولة تدريب جديدة</button></div>}
+    {result && active && <div className="mt-5 rounded-3xl border border-[#b7deda] bg-white p-5 shadow-soft"><h2 className="font-display text-xl">نتيجة المحاولة المحلية: <span className="text-teal">{result.score}%</span></h2><p className="mt-2 text-sm text-slate-600">يمكنك إعادة المحاولة متى شئت، ثم مقارنة إجاباتك بالتصحيح التفصيلي أدناه.</p><button type="button" onClick={retryAttempt} className="mt-5 flex items-center gap-2 rounded-xl border border-teal px-4 py-2 text-xs font-bold text-teal"><RefreshCw size={15}/>إعادة محاولة</button><div className="mt-6 space-y-4 border-t border-[#e4eef0] pt-5"><h3 className="font-display text-lg">تصحيح الإجابات</h3>{active.exam.questions.map((question, index) => { const submitted = result.answers[index] || []; const correct = isCorrect(question, submitted); return <div key={`review-${active.id}-${index}`} className="rounded-2xl border border-[#e4eef0] p-4"><p className="font-bold leading-7">{index + 1}. {question.text}</p><div className="mt-3 grid gap-2">{question.options.map((option, optionIndex) => { const isAnswerCorrect = question.correct.includes(optionIndex); const isAnswerWrong = submitted.includes(optionIndex) && !isAnswerCorrect; return <div key={optionIndex} className={`rounded-xl border p-3 text-sm ${isAnswerCorrect ? 'border-teal bg-mint text-deep' : isAnswerWrong ? 'border-[#ef9b8d] bg-[#fff0ed] text-[#b94b3d]' : 'border-[#e4eef0] text-slate-600'}`}><span className="font-bold">{isAnswerCorrect ? 'الإجابة الصحيحة: ' : isAnswerWrong ? 'إجابتك الخاطئة: ' : ''}</span>{option}</div>; })}</div><p className={`mt-3 text-xs font-bold ${correct ? 'text-teal' : 'text-[#c85f50]'}`}>{correct ? 'إجابة صحيحة' : 'إجابة غير صحيحة'}</p></div>; })}</div></div>}
+    {scoreNotice && <div className="fixed inset-0 z-[70] grid place-items-center bg-[#0c344b33] p-4 backdrop-blur-[2px]" role="status" aria-live="polite"><div className="w-full max-w-sm rounded-3xl border border-[#b7deda] bg-white p-6 text-center shadow-2xl"><span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-mint text-teal"><CheckCircle2 size={30}/></span><p className="mt-4 text-sm font-bold text-slate-500">تم تقديم الاختبار وتصحيحه</p><p className="mt-1 font-display text-4xl text-teal">{scoreNotice.score}%</p><p className="mt-3 text-sm leading-7 text-deep">يمكنك إعادة المحاولة من الزر الموجود أسفل النتيجة ومراجعة الإجابات الصحيحة والخاطئة.</p><button type="button" onClick={() => setScoreNotice(null)} className="mt-5 rounded-xl bg-teal px-6 py-3 text-sm font-bold text-white">عرض التصحيح</button></div></div>}
   </section>;
 }
 
