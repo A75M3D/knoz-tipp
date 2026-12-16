@@ -98,3 +98,23 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 }
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Profile and dark-mode readability */
+.profile-hero{isolation:isolate}
+.profile-page .profile-stat,.profile-page .profile-card{transition:background-color .25s ease,border-color .25s ease,box-shadow .25s ease}
+.dark .profile-page .profile-stat,.dark .profile-page .profile-card,.dark .profile-page .profile-card .profile-upload{background-color:#173f4a!important;border-color:#2d5960!important;color:#e6f4f2}
+.dark .profile-page .profile-stat small,.dark .profile-page .profile-card small,.dark .profile-page .profile-card p{color:#b4cbd0}
+.dark .profile-page input,.dark .profile-page select{background-color:#102f3a!important;border-color:#39656b!important;color:#e6f4f2!important}
+.dark .profile-page input::placeholder{color:#8eabb0}
+.dark .profile-page .bg-mint{background-color:#1d555d!important;color:#d9f5f1!important}
+.dark .profile-page .text-deep,.dark .profile-page .text-ink{color:#e6f4f2!important}
+.dark .profile-page .text-slate-500{color:#b4cbd0!important}
+.dark .profile-page .profile-upload:hover{background-color:#1b4a53!important}
+.dark .profile-page .border-\[#dcefee\]{border-color:#2d5960!important}
+.dark .app-header,.dark .app-nav{background:rgba(16,43,53,.94)!important;border-color:#2d5960!important;color:#e6f4f2}
+.dark .app-nav button:not([aria-current="page"]){color:#b4cbd0}
+.dark .app-nav button:not([aria-current="page"]):hover{background:#1b4a53;color:#e6f4f2}
+.dark main .bg-white{background-color:#173f4a!important;color:#e6f4f2}
+.dark main .bg-\[\#f8fbfb\],.dark main .bg-\[\#f8ffff\],.dark main .bg-\[\#fbfdfd\]{background-color:#102f3a!important}
+.dark .competition-card{background:#173f4a!important;border-color:#9b7a27!important;box-shadow:0 8px 25px rgba(0,0,0,.22)!important}
+.dark .competition-card .text-slate-500,.dark .competition-card .text-slate-400{color:#b4cbd0!important}
