@@ -6,7 +6,7 @@ import { getCourses, getLevelLeaders, getStudentSubscription, saveStudentProgres
 import Admin from './Admin';
 import AdminAuthGate from './AdminAuthGate';
 import AuthPanel from './AuthPanel';
-import { changePassword, getStoredUser, logOut, observeAuth, updateUserPhoto, updateUserProfileMedia, type AppUser } from './lib/auth';
+import { changePassword, getStoredUser, logOut, observeAuth, updateCurrentUserName, updateUserPhoto, updateUserProfileMedia, type AppUser } from './lib/auth';
 import { uploadImage } from './lib/imagekit';
 import { useI18n, LanguageProvider } from './lib/i18n';
 import { formatDate, isSubscriptionActive, makeInvoice, readInvoice, readRequests, saveRequests, toIsoDate, type SubscriptionInvoice, type SubscriptionRequest } from './lib/subscription';
@@ -192,6 +192,7 @@ function Profile({ user, progress, onAcademicLevelChange, invoice, subscribed, s
   const { language, setLanguage, t } = useI18n();
   const [theme, setTheme] = useState(() => localStorage.getItem('knooz-theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   const [password, setPassword] = useState('');
+  const [name, setName] = useState(user?.name || '');
   const [message, setMessage] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -209,10 +210,11 @@ function Profile({ user, progress, onAcademicLevelChange, invoice, subscribed, s
   };
   useEffect(() => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, [theme]);
   const applyTheme = (value: string) => { setTheme(value); localStorage.setItem('knooz-theme', value); document.documentElement.classList.toggle('dark', value === 'dark'); };
+  const updateName = async () => { try { await updateCurrentUserName(name); setMessage('تم تحديث الاسم بنجاح.'); } catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر تحديث الاسم.'); } };
   const updatePass = async () => { if (password.length < 6) return setMessage('كلمة المرور يجب أن تكون 6 أحرف على الأقل.'); try { await changePassword(password); setPassword(''); setMessage('تم تغيير كلمة المرور.'); } catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر تغيير كلمة المرور.'); } };
   return <section className="pt-9">
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-mint to-white p-5">
-      {user?.coverUrl && <img src={user.coverUrl} alt="غلاف الحساب" className="absolute inset-0 h-full w-full object-cover opacity-20" />}
+      {user?.coverUrl && <img src={user.coverUrl} alt="غلاف الحساب" className="absolute inset-0 h-full w-full object-cover opacity-45" />}
       <div className="relative flex flex-wrap items-center gap-4">
         <img src={user?.photoUrl || logo} alt="صورة البروفايل" className="h-16 w-16 rounded-2xl bg-white p-2 object-cover" />
         <div className="flex-1"><span className="text-xs font-bold text-teal">ملف الطالب</span><h2 className="font-display text-xl">{user?.name || 'زائر'}</h2><p className="text-xs text-slate-500">{user?.email || 'سجل الدخول لحفظ تقدمك'}</p></div>
@@ -223,7 +225,7 @@ function Profile({ user, progress, onAcademicLevelChange, invoice, subscribed, s
       <div className="mb-4"><span className="text-xs font-bold text-teal">تخصيص الحساب</span><h3 className="mt-1 font-display text-lg">صور حسابك</h3><p className="mt-1 text-xs leading-6 text-slate-500">غيّر صورة البروفايل أو صورة الغلاف في أي وقت. الصيغ المدعومة JPG وPNG وWEBP، بحد أقصى 8MB.</p></div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#b7deda] bg-[#f8ffff] p-3 transition hover:border-teal">
-          <img src={user?.photoUrl || logo} alt="معاينة صورة البروفايل" className="h-16 w-16 rounded-full bg-white object-cover p-1" />
+          <img src={user?.photoUrl || logo} alt="معاينة صورة البروفايل" className="h-16 w-16 rounded-xl bg-white object-cover p-1" />
           <span className="min-w-0 flex-1"><b className="block text-sm text-deep">صورة البروفايل</b><small className="mt-1 block text-xs text-slate-500">تظهر بجانب اسمك</small><span className="mt-2 inline-block rounded-lg bg-teal px-3 py-1.5 text-[11px] font-bold text-white">{uploadingPhoto ? 'جارٍ الرفع…' : 'اختيار صورة'}</span></span>
           <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploadingPhoto || uploadingCover} onChange={e => { const file = e.target.files?.[0]; if (file) void uploadPhoto(file); e.currentTarget.value = ''; }} />
         </label>
@@ -235,7 +237,7 @@ function Profile({ user, progress, onAcademicLevelChange, invoice, subscribed, s
       </div>
       {message && <p className="mt-3 rounded-xl bg-mint p-3 text-xs text-deep" role="status">{message}</p>}
     </div>
-    <div className="mt-5 rounded-2xl border border-[#e4eef0] bg-white p-5 shadow-soft"><div className="mb-4 flex items-center gap-2"><Settings className="text-teal" /><h3 className="font-display text-lg">الإعدادات</h3></div><div className="grid gap-3 md:grid-cols-3"><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><Sun size={14} />الثيم</span><select value={theme} onChange={e => applyTheme(e.target.value)} className="w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="light">فاتح</option><option value="dark">داكن</option></select></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><GraduationCap size={14} />المستوى الأكاديمي</span><select value={user?.academicLevel || 1} onChange={e => onAcademicLevelChange(Number(e.target.value))} className="w-full rounded-xl border border-[#e4eef0] p-3 text-sm">{[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={level}>المستوى {level}</option>)}</select></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><Languages size={14} />اللغة</span><select value={language} onChange={e => { setLanguage(e.target.value as 'ar' | 'en'); setMessage(t('تم حفظ اللغة.')); }} className="w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="ar">{t('العربية')}</option><option value="en">{t('English')}</option></select></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><KeyRound size={14} />كلمة مرور جديدة</span><div className="flex gap-2"><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="6 أحرف على الأقل" className="min-w-0 flex-1 rounded-xl border border-[#e4eef0] p-3 text-sm" /><button onClick={updatePass} className="rounded-xl bg-teal px-3 text-xs font-bold text-white">حفظ</button></div></label></div></div>
+    <div className="mt-5 rounded-2xl border border-[#e4eef0] bg-white p-5 shadow-soft"><div className="mb-4 flex items-center gap-2"><Settings className="text-teal" /><h3 className="font-display text-lg">الإعدادات</h3></div><div className="grid gap-3 md:grid-cols-3"><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><UserRound size={14} />الاسم</span><div className="flex gap-2"><input value={name} onChange={e => setName(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-[#e4eef0] p-3 text-sm"/><button type="button" onClick={() => void updateName()} className="rounded-xl bg-teal px-3 text-xs font-bold text-white">حفظ</button></div></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><Sun size={14} />الثيم</span><select value={theme} onChange={e => applyTheme(e.target.value)} className="w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="light">فاتح</option><option value="dark">داكن</option></select></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><GraduationCap size={14} />المستوى الأكاديمي</span><select value={user?.academicLevel || 1} onChange={e => onAcademicLevelChange(Number(e.target.value))} className="w-full rounded-xl border border-[#e4eef0] p-3 text-sm">{[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={level}>المستوى {level}</option>)}</select></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><Languages size={14} />اللغة</span><select value={language} onChange={e => { setLanguage(e.target.value as 'ar' | 'en'); setMessage(t('تم حفظ اللغة.')); }} className="w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="ar">{t('العربية')}</option><option value="en">{t('English')}</option></select></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><KeyRound size={14} />كلمة مرور جديدة</span><div className="flex gap-2"><input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="6 أحرف على الأقل" className="min-w-0 flex-1 rounded-xl border border-[#e4eef0] p-3 text-sm" /><button onClick={updatePass} className="rounded-xl bg-teal px-3 text-xs font-bold text-white">حفظ</button></div></label></div></div>
     <SubscriptionPanel studentId={user?.uid || 'demo-student'} studentName={user?.name || 'طالب كنوز طب'} invoice={invoice} subscribed={subscribed} requests={requests} onRequest={onRequest} onInvoice={onInvoice} />
   </section>;
 }

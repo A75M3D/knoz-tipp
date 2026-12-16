@@ -86,6 +86,14 @@ export async function updateUserProfileMedia(photoUrl?: string, coverUrl?: strin
   }, { merge: true });
 }
 
+export async function updateCurrentUserName(name: string) {
+  const cleanName = name.trim();
+  if (cleanName.length < 2) throw new Error('اكتب اسماً لا يقل عن حرفين.');
+  if (!auth?.currentUser || !db || !firebaseEnabled) throw new Error('يجب تسجيل الدخول قبل تعديل الاسم.');
+  await updateProfile(auth.currentUser, { displayName: cleanName });
+  await setDoc(doc(db, 'users', auth.currentUser.uid), { name: cleanName, updatedAt: new Date().toISOString() }, { merge: true });
+}
+
 export async function resendVerificationEmail() {
   if (!auth?.currentUser) throw new Error('انتهت جلسة التسجيل، أعد إنشاء الحساب أو سجّل الدخول لإعادة الإرسال.');
   if (auth.currentUser.emailVerified) throw new Error('هذا البريد مؤكد بالفعل. سجّل الدخول للمتابعة.');

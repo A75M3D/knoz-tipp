@@ -64,8 +64,8 @@ service cloud.firestore {
       allow write: if false;
     }
     match /leaderboard/{uid} {
-      allow read: if isAdmin();
-      allow write: if false;
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
     match /adminUploads/{uploadId} {
