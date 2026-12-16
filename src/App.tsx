@@ -1,5 +1,5 @@
 import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type ElementType, type ErrorInfo, type ReactNode } from 'react';
-import { AlertTriangle, Bell, BookOpen, CheckCircle2, ChevronLeft, Crown, CreditCard, Download, FileText, Info, RefreshCw, Home, KeyRound, Languages, LayoutGrid, LockKeyhole, LogIn, LogOut, Medal, Moon, Play, Search, Settings, Stethoscope, Sun, Trophy, UserRound, X, Zap, GraduationCap, MessageCircle } from 'lucide-react';
+import { AlertTriangle, Bell, BookOpen, Camera, CheckCircle2, ChevronLeft, Crown, CreditCard, Download, FileText, ImageIcon, Info, Plus, RefreshCw, Home, KeyRound, Languages, LayoutGrid, LockKeyhole, LogIn, LogOut, Medal, Moon, Play, Search, Settings, Stethoscope, Sun, Trophy, UserRound, X, Zap, GraduationCap, MessageCircle } from 'lucide-react';
 import { mockQuizzes, mockSubjects, type Subject, type CourseLecture } from './lib/data';
 import { getLocalProgress, saveLocalProgress } from './lib/db';
 import { getCourses, getLevelLeaders, getStudentSubscription, saveStudentProgress, updateStudentAcademicLevel, type LevelLeader } from './lib/firestore';
@@ -214,24 +214,30 @@ function Profile({ user, progress, onAcademicLevelChange, invoice, subscribed, s
   const updatePass = async () => { if (password.length < 6) return setMessage('كلمة المرور يجب أن تكون 6 أحرف على الأقل.'); try { await changePassword(password); setPassword(''); setMessage('تم تغيير كلمة المرور.'); } catch (error) { setMessage(error instanceof Error ? error.message : 'تعذر تغيير كلمة المرور.'); } };
   return <section className="pt-9">
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-mint to-white p-5">
-      {user?.coverUrl && <img src={user.coverUrl} alt="غلاف الحساب" className="absolute inset-0 h-full w-full object-cover opacity-45" />}
+      {user?.coverUrl && <img src={user.coverUrl} alt="غلاف الحساب" className="absolute inset-0 h-full w-full object-cover" />}
       <div className="relative flex flex-wrap items-center gap-4">
-        <img src={user?.photoUrl || logo} alt="صورة البروفايل" className="h-16 w-16 rounded-2xl bg-white p-2 object-cover" />
+        <div className="relative shrink-0">
+          <img src={user?.photoUrl || logo} alt="صورة البروفايل" className="h-20 w-20 rounded-full border-4 border-white bg-white object-cover p-1 shadow-md" />
+          <label className="absolute -bottom-1 -left-1 grid h-9 w-9 cursor-pointer place-items-center rounded-full border-2 border-white bg-teal text-white shadow-md" title="تحديث صورة البروفايل">
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploadingPhoto || uploadingCover} onChange={e => { const file = e.target.files?.[0]; if (file) void uploadPhoto(file); e.currentTarget.value = ''; }} />
+            {uploadingPhoto ? <RefreshCw size={15} className="animate-spin" /> : <Plus size={19} strokeWidth={3} />}
+          </label>
+        </div>
         <div className="flex-1"><span className="text-xs font-bold text-teal">ملف الطالب</span><h2 className="font-display text-xl">{user?.name || 'زائر'}</h2><p className="text-xs text-slate-500">{user?.email || 'سجل الدخول لحفظ تقدمك'}</p></div>
         <button onClick={onLogout} className="flex items-center gap-2 rounded-xl border border-[#f0c7c1] px-3 py-2 text-xs font-bold text-[#c85f50]"><LogOut size={15} />تسجيل الخروج</button>
       </div>
     </div>
     <div className="mt-5 rounded-2xl border border-[#b7deda] bg-white p-5 shadow-soft">
-      <div className="mb-4"><span className="text-xs font-bold text-teal">تخصيص الحساب</span><h3 className="mt-1 font-display text-lg">صور حسابك</h3><p className="mt-1 text-xs leading-6 text-slate-500">غيّر صورة البروفايل أو صورة الغلاف في أي وقت. الصيغ المدعومة JPG وPNG وWEBP، بحد أقصى 8MB.</p></div>
+      <div className="mb-4"><span className="text-xs font-bold text-teal">تخصيص الحساب</span><h3 className="mt-1 font-display text-lg">صور حسابك</h3><p className="mt-1 text-xs leading-6 text-slate-500">حدّث صورة البروفايل أو صورة الغلاف بسهولة. الصيغ المدعومة JPG وPNG وWEBP، بحد أقصى 8MB.</p></div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#b7deda] bg-[#f8ffff] p-3 transition hover:border-teal">
-          <img src={user?.photoUrl || logo} alt="معاينة صورة البروفايل" className="h-16 w-16 rounded-xl bg-white object-cover p-1" />
-          <span className="min-w-0 flex-1"><b className="block text-sm text-deep">صورة البروفايل</b><small className="mt-1 block text-xs text-slate-500">تظهر بجانب اسمك</small><span className="mt-2 inline-block rounded-lg bg-teal px-3 py-1.5 text-[11px] font-bold text-white">{uploadingPhoto ? 'جارٍ الرفع…' : 'اختيار صورة'}</span></span>
+        <label className="relative flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#b7deda] bg-[#f8ffff] p-3 transition hover:border-teal">
+          <img src={user?.photoUrl || logo} alt="معاينة صورة البروفايل" className="h-16 w-16 shrink-0 rounded-full border-2 border-white bg-white object-cover p-1 shadow-sm" />
+          <span className="min-w-0 flex-1"><b className="flex items-center gap-1 text-sm text-deep"><Camera size={15} className="text-teal" />تحديث صورة البروفايل</b><small className="mt-1 block text-xs leading-5 text-slate-500">صورة دائرية واضحة تظهر بجانب اسمك</small><span className="mt-2 inline-flex items-center gap-1 rounded-lg bg-teal px-3 py-1.5 text-[11px] font-bold text-white">{uploadingPhoto ? <RefreshCw size={13} className="animate-spin" /> : <Plus size={14} />} {uploadingPhoto ? 'جارٍ الرفع…' : 'رفع صورة البروفايل'}</span></span>
           <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploadingPhoto || uploadingCover} onChange={e => { const file = e.target.files?.[0]; if (file) void uploadPhoto(file); e.currentTarget.value = ''; }} />
         </label>
-        <label className="flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#b7deda] bg-[#f8ffff] p-3 transition hover:border-teal">
-          <span className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-mint text-teal">{user?.coverUrl ? <img src={user.coverUrl} alt="معاينة صورة الغلاف" className="h-full w-full object-cover" /> : <span className="text-xl">▧</span>}</span>
-          <span className="min-w-0 flex-1"><b className="block text-sm text-deep">صورة الغلاف</b><small className="mt-1 block text-xs text-slate-500">تظهر خلف رأس الحساب</small><span className="mt-2 inline-block rounded-lg bg-teal px-3 py-1.5 text-[11px] font-bold text-white">{uploadingCover ? 'جارٍ الرفع…' : 'اختيار صورة'}</span></span>
+        <label className="relative flex cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#b7deda] bg-[#f8ffff] p-3 transition hover:border-teal">
+          <span className="grid h-16 w-20 shrink-0 place-items-center overflow-hidden rounded-xl border border-[#dcefee] bg-white text-teal">{user?.coverUrl ? <img src={user.coverUrl} alt="معاينة صورة الغلاف" className="h-full w-full object-cover" /> : <ImageIcon size={24} />}</span>
+          <span className="min-w-0 flex-1"><b className="flex items-center gap-1 text-sm text-deep"><ImageIcon size={15} className="text-teal" />تحديث صورة الغلاف</b><small className="mt-1 block text-xs leading-5 text-slate-500">غلاف أفقي واضح يظهر خلف رأس الحساب</small><span className="mt-2 inline-flex items-center gap-1 rounded-lg bg-teal px-3 py-1.5 text-[11px] font-bold text-white">{uploadingCover ? <RefreshCw size={13} className="animate-spin" /> : <Plus size={14} />} {uploadingCover ? 'جارٍ الرفع…' : 'رفع صورة الغلاف'}</span></span>
           <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploadingPhoto || uploadingCover} onChange={e => { const file = e.target.files?.[0]; if (file) void uploadCover(file); e.currentTarget.value = ''; }} />
         </label>
       </div>
