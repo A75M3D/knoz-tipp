@@ -10,7 +10,7 @@ import { selectFilesWithinQuota } from './lib/pdfExamQuota';
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 5;
-const PDF_GENERATION_LIMIT = 10;
+const PDF_GENERATION_LIMIT = 3;
 type Difficulty = 'easy' | 'medium' | 'hard';
 type Attempt = PrivatePracticeAttempt;
 type ExamDocument = LocalStudentExam;
@@ -206,7 +206,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       <p className="mt-1 text-xs leading-6 text-slate-500">يُحلّل النص المستخرج من الملف عبر Gemini فقط. لا يُرسل ملف PDF نفسه.</p>
       <div className="mt-4 grid gap-3 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4 text-sm leading-7 text-deep sm:grid-cols-3">
         <div><b className="block text-teal">1. ارفع الملف</b><span>ملف محاضرة أو كورس PDF.</span></div>
-        <div><b className="block text-teal">2. ولّد تلقائياً</b><span>حتى 10 طلبات خلال الساعة.</span></div>
+        <div><b className="block text-teal">2. ولّد تلقائياً</b><span>حتى 3 طلبات خلال الساعة.</span></div>
         <div><b className="block text-teal">3. تدرب بذكاء</b><span>تُنشأ أسئلة من محتوى الملف وتجيب عنها داخل المنصة.</span></div>
       </div>
     </div>
@@ -221,7 +221,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
           <span className="font-bold text-teal">{quotaLoading ? 'جارٍ تحميل رصيد التوليد...' : quota ? `الطلبات المتبقية خلال الساعة: ${quota.remaining} من ${PDF_GENERATION_LIMIT}` : 'تعذر التحقق من الرصيد؛ حدّث الصفحة لإعادة المحاولة.'}</span>
           {quota?.remaining === 0 && quota.resetAt && <span className="text-[#b45309]">تتوفر محاولة جديدة بعد {new Date(quota.resetAt).toLocaleString('ar')}</span>}
         </div>
-        {quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد الأقصى: 10 طلبات خلال الساعة. يمكنك إنشاء اختبار PDF جديد بعد انتهاء النافذة.</p>}
+        {quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد الأقصى: 3 طلبات خلال الساعة. يمكنك إنشاء اختبار PDF جديد بعد انتهاء النافذة.</p>}
         <input ref={fileInput} type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={loading || quotaLoading || !quota || quota.remaining === 0} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
       </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>

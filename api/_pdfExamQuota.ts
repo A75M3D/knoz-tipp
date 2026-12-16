@@ -1,4 +1,4 @@
-export const PDF_EXAM_GENERATION_LIMIT = 10;
+export const PDF_EXAM_GENERATION_LIMIT = 3;
 export const PDF_EXAM_GENERATION_WINDOW_MS = 60 * 60 * 1000;
 
 export type PdfExamQuota = { used: number; remaining: number; resetAt: string | null };
