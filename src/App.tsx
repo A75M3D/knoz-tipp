@@ -2,7 +2,7 @@ import { Component, useEffect, useLayoutEffect, useMemo, useRef, useState, type 
 import { AlertTriangle, Bell, BookOpen, CheckCircle2, ChevronLeft, Crown, CreditCard, Download, FileText, ImageIcon, Info, Plus, RefreshCw, Home, KeyRound, Languages, LayoutGrid, LockKeyhole, LogIn, LogOut, Medal, Play, Search, Settings, Stethoscope, Trophy, UserRound, X, Zap, GraduationCap, MessageCircle } from 'lucide-react';
 import { mockQuizzes, mockSubjects, type Subject, type CourseLecture } from './lib/data';
 import { getLocalProgress, saveLocalProgress } from './lib/db';
-import { getCourses, getLevelLeaders, getStudentSubscription, saveStudentProgress, updateStudentAcademicLevel, type LevelLeader } from './lib/firestore';
+import { getCourses, getLevelLeaders, getStudentSubscription, saveStudentProgress, subscribeToLevelLeaders, updateStudentAcademicLevel, type LevelLeader } from './lib/firestore';
 import Admin from './Admin';
 import AdminAuthGate from './AdminAuthGate';
 import AuthPanel from './AuthPanel';
@@ -54,6 +54,7 @@ function AppContent() {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [coursesRetry]);
+  useEffect(() => subscribeToLevelLeaders(setLeaders, error => console.error('[KNOOZ_LEADERS_WATCH]', error)), []);
   useEffect(() => observeAuth(setAuthUser), []);
   useEffect(() => { if (authUser && showAuth) { setShowAuth(false); setView('profile'); } }, [authUser, showAuth]);
   useEffect(() => { setMonitoringUser(authUser); }, [authUser]);
