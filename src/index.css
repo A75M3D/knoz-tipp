@@ -18,6 +18,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @keyframes auth-in { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes notify-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.96) translateY(8px); } }
 @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes score-pet-happy { 0%,100% { transform: translateY(0) rotate(0deg) scale(1); } 25% { transform: translateY(-13px) rotate(-8deg) scale(1.08); } 50% { transform: translateY(0) rotate(8deg) scale(1.02); } 75% { transform: translateY(-8px) rotate(-5deg) scale(1.06); } }
+@keyframes score-pet-sad { 0%,100% { transform: translateX(0) rotate(0deg); } 30% { transform: translateX(-7px) rotate(-7deg); } 60% { transform: translateX(7px) rotate(7deg); } }
+@keyframes score-pet-cry { 0%,100% { transform: translateY(0) rotate(0deg); } 35% { transform: translateY(5px) rotate(-8deg); } 70% { transform: translateY(0) rotate(8deg); } }
+@keyframes score-tear { 0% { opacity: 0; transform: translateY(-3px) scale(.7); } 35%,75% { opacity: 1; transform: translateY(4px) scale(1); } 100% { opacity: 0; transform: translateY(13px) scale(.8); } }
+.score-pet{position:relative;min-width:92px;min-height:92px;animation-duration:1.8s;animation-iteration-count:infinite;transition:filter .2s ease,transform .2s ease}
+.score-pet:hover{filter:drop-shadow(0 10px 14px rgba(8,127,140,.24))}
+.score-pet:active{transform:scale(1.22)!important}
+.score-pet-happy{animation-name:score-pet-happy}
+.score-pet-sad{animation-name:score-pet-sad;animation-duration:2.1s}
+.score-pet-cry{animation-name:score-pet-cry}
+.score-pet-cry:after,.score-pet-cry:before{content:'💧';position:absolute;font-size:1.35rem;animation:score-tear 1.35s ease-in-out infinite;pointer-events:none}
+.score-pet-cry:before{left:20%;top:42%}
+.score-pet-cry:after{right:20%;top:42%;animation-delay:.45s}
 @keyframes upload-progress { 0% { transform: translateX(110%); opacity:.35; } 50% { opacity:1; } 100% { transform: translateX(-110%); opacity:.35; } }
 
 /* Shared Knooz Tibb design tokens */
