@@ -98,3 +98,58 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 }
 
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Dark mode readability layer: colors only; preserve the existing layout and spacing. */
+.dark body{
+  background:radial-gradient(circle at 8% 12%,rgba(20,78,88,.38),transparent 28%),radial-gradient(circle at 92% 32%,rgba(92,72,28,.2),transparent 24%),#0d252d;
+  color:#e8f5f3;
+}
+.dark body:before{background:linear-gradient(135deg,#174a51,#4a4027);opacity:.28}
+.dark body:after{background:linear-gradient(135deg,#4a4027,#174a51);opacity:.28}
+.dark .app-shell{background:rgba(13,37,45,.94)}
+.dark .app-header{
+  background:rgba(16,48,58,.94)!important;
+  border-color:#2d6269;
+  color:#e8f5f3;
+}
+.dark .app-header img{background:#e8f5f3}
+.dark .app-nav{
+  background:rgba(16,48,58,.96)!important;
+  border-color:#2d6269!important;
+  color:#e8f5f3;
+  box-shadow:-12px 0 34px rgba(0,0,0,.22)!important;
+}
+.dark .app-nav:before{color:#dff4f1}
+.dark .app-nav button:not([aria-current="page"]){color:#b8d0d2}
+.dark .app-nav button:not([aria-current="page"]):hover{background:#1b4c56;color:#e8f5f3}
+.dark main{color:#e8f5f3}
+.dark main .bg-white,.dark .bg-white{background-color:#173f4a!important;color:#e8f5f3}
+.dark main [class*="bg-[#f7fbfb"],.dark main [class*="bg-[#f8fbfb"],.dark main [class*="bg-[#f8ffff"],.dark main [class*="bg-[#f3fffd"],.dark main [class*="bg-[#fbfdfd"],.dark main [class*="bg-[#edf5f4"],.dark main [class*="bg-[#f2f8f7"]{
+  background-color:#123640!important;
+  color:#e8f5f3;
+}
+.dark main [class*="bg-[#e7f6f3"],.dark main .bg-mint{background-color:#1d555d!important;color:#dff8f4}
+.dark main [class*="bg-[#fff0ed"],.dark main [class*="bg-[#fff3f4"],.dark main [class*="bg-[#fffaf8"]{background-color:#4a2b31!important;color:#ffd9d5}
+.dark main [class*="bg-[#fff8e8"],.dark main [class*="bg-[#fff2d8"],.dark main [class*="bg-[#fffdf5"]{background-color:#4a3b20!important;color:#ffe6a5}
+.dark main [class*="text-slate-400"]{color:#9eb9bd!important}
+.dark main [class*="text-slate-500"]{color:#b7cdd0!important}
+.dark main [class*="text-slate-600"]{color:#c8dadd!important}
+.dark main [class*="text-deep"],.dark main [class*="text-ink"]{color:#e8f5f3!important}
+.dark main [class*="text-[#9d4e42"],.dark main [class*="text-[#c85f50"],.dark main [class*="text-[#c95f4a"]{color:#ffaaa0!important}
+.dark main [class*="text-[#9a6d16"],.dark main [class*="text-[#8b6519"],.dark main [class*="text-[#a8750a"]{color:#f2cf78!important}
+.dark main .text-teal{color:#72d9d1!important}
+.dark main .border-teal{border-color:#72d9d1!important}
+.dark main [class*="border-[#e4eef0"],.dark main [class*="border-[#dcefee"],.dark main [class*="border-[#cde4e1"],.dark main [class*="border-[#b7deda"]{border-color:#35666d!important}
+.dark main [class*="border-[#f0d7a0"],.dark main [class*="border-[#efd27c"],.dark main [class*="border-[#f0e1ad"]{border-color:#8b702d!important}
+.dark main input,.dark main select,.dark main textarea{
+  background-color:#102f3a!important;
+  border-color:#396a71!important;
+  color:#e8f5f3!important;
+}
+.dark main input::placeholder,.dark main textarea::placeholder{color:#91adb1!important}
+.dark main option{background:#173f4a;color:#e8f5f3}
+.dark main button:not(.bg-teal):not([aria-current="page"]){color:#d5e6e7}
+.dark main button.bg-teal{background:linear-gradient(135deg,#0b9aa3,#087f8c)!important;color:#fff!important}
+.dark main [role="alert"]{color:#ffd9d5}
+.dark main [role="status"]{color:#e8f5f3}
+.dark main .shadow-soft,.dark main .shadow-2xl{box-shadow:0 14px 34px rgba(0,0,0,.22)}
