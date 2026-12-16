@@ -56,24 +56,30 @@ export async function signUp(name: string, email: string, password: string, acad
   if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن إنشاء الحساب.');
   const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
   try {
-    await updateProfile(result.user, { displayName: cleanName, ...(photoUrl ? { photoURL: photoUrl } : {}) });
     await sendEmailVerification(result.user);
-    if (db) {
-      await setDoc(doc(db, 'users', result.user.uid), {
-        name: cleanName,
-        email: normalizedEmail,
-        academicLevel: Number(academicLevel),
-        ...(photoUrl ? { photoUrl } : {}),
-        ...(coverUrl ? { coverUrl } : {}),
-        emailVerified: false,
-        updatedAt: new Date().toISOString(),
-      }, { merge: true });
-    }
     return mapUser(result.user);
   } catch (error) {
     await signOut(auth);
     throw error;
   }
+}
+
+/** يُستدعى بعد نجاح تسجيل الدخول ببريد مؤكد فقط؛ قبل ذلك لا يُنشأ ملف users. */
+export async function completeVerifiedSignup(name: string, academicLevel = 1): Promise<AppUser> {
+  const currentUser = auth?.currentUser;
+  const cleanName = name.trim();
+  if (!currentUser || !db || !firebaseEnabled) throw new Error('يجب تسجيل الدخول لإكمال إنشاء الحساب.');
+  if (!currentUser.emailVerified) throw new Error('أكد بريدك الإلكتروني أولاً قبل إكمال إنشاء الحساب.');
+  if (cleanName.length < 2) throw new Error('اكتب الاسم الكامل.');
+  await updateProfile(currentUser, { displayName: cleanName });
+  await setDoc(doc(db, 'users', currentUser.uid), {
+    name: cleanName,
+    email: currentUser.email?.trim().toLowerCase() || '',
+    academicLevel: Number(academicLevel),
+    emailVerified: true,
+    updatedAt: new Date().toISOString(),
+  }, { merge: true });
+  return mapUser(currentUser);
 }
 
 export async function updateUserProfileMedia(photoUrl?: string, coverUrl?: string) {
