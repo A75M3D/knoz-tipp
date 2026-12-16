@@ -76,7 +76,7 @@ export default async function handler(req: Request, res: Response) {
     const { getFirestore } = await import('firebase-admin/firestore');
     const firestore = getFirestore(await getAdminApp()) as unknown as QuotaFirestore;
     const quota = await consumePdfExamGeneration(firestore, identity.uid);
-    if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد اليومي البالغ 5 محاولات لإنشاء اختبار PDF خلال آخر 24 ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
+    if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد الأقصى البالغ 10 طلبات لإنشاء اختبار PDF خلال آخر ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
     remainingAttempts = quota.remaining;
     quotaResetAt = quota.resetAt;
   } catch {

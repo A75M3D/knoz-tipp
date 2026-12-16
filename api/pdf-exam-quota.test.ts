@@ -25,7 +25,7 @@ class MemoryQuotaStore {
 const now = Date.UTC(2026, 11, 14, 12, 0, 0);
 
 describe('PDF exam generation quota', () => {
-  it('allows five requests and rejects the sixth during the rolling 24-hour window', async () => {
+  it('allows ten requests and rejects the eleventh during the rolling one-hour window', async () => {
     const store = new MemoryQuotaStore();
     for (let index = 0; index < PDF_EXAM_GENERATION_LIMIT; index += 1) {
       const result = await consumePdfExamGeneration(store, 'student-a', now + index);
@@ -38,9 +38,9 @@ describe('PDF exam generation quota', () => {
     expect(blocked.resetAt).toBe(new Date(now + PDF_EXAM_GENERATION_WINDOW_MS).toISOString());
   });
 
-  it('releases exactly the expired timestamp after 24 hours', () => {
-    const quota = pdfExamQuotaFromTimestamps([now, now + 1, now + 2, now + 3, now + 4], now + PDF_EXAM_GENERATION_WINDOW_MS);
-    expect(quota.used).toBe(4);
+  it('releases exactly the expired timestamp after one hour', () => {
+    const quota = pdfExamQuotaFromTimestamps(Array.from({ length: PDF_EXAM_GENERATION_LIMIT }, (_, index) => now + index), now + PDF_EXAM_GENERATION_WINDOW_MS);
+    expect(quota.used).toBe(PDF_EXAM_GENERATION_LIMIT - 1);
     expect(quota.remaining).toBe(1);
     expect(quota.resetAt).toBeNull();
   });
@@ -49,15 +49,15 @@ describe('PDF exam generation quota', () => {
     const store = new MemoryQuotaStore();
     await consumePdfExamGeneration(store, 'student-a', now);
     const studentB = await consumePdfExamGeneration(store, 'student-b', now);
-    expect(studentB.remaining).toBe(4);
+    expect(studentB.remaining).toBe(PDF_EXAM_GENERATION_LIMIT - 1);
     const studentA = await consumePdfExamGeneration(store, 'student-a', now + PDF_EXAM_GENERATION_WINDOW_MS - 1);
-    expect(studentA.remaining).toBe(3);
+    expect(studentA.remaining).toBe(PDF_EXAM_GENERATION_LIMIT - 2);
   });
 
-  it('serializes concurrent requests so at most five are allowed', async () => {
+  it('serializes concurrent requests so at most ten are allowed', async () => {
     const store = new MemoryQuotaStore();
-    const results = await Promise.all(Array.from({ length: 8 }, () => consumePdfExamGeneration(store, 'student-a', now)));
-    expect(results.filter(result => result.allowed)).toHaveLength(5);
+    const results = await Promise.all(Array.from({ length: 13 }, () => consumePdfExamGeneration(store, 'student-a', now)));
+    expect(results.filter(result => result.allowed)).toHaveLength(10);
     expect(results.filter(result => !result.allowed)).toHaveLength(3);
   });
 });
