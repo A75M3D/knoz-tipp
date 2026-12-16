@@ -158,3 +158,12 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 .dark .auth-inspired-hero h1{color:#123548!important}
 .dark .auth-inspired-hero p{color:#48636b!important}
 .dark .auth-inspired-hero .text-teal{color:#078c97!important}
+
+/* Mobile containment: long filenames and flex/grid children must not widen the page. */
+@media (max-width:640px){
+  main,main>*,main section,main article,main form,main fieldset,main .grid,main .flex{min-width:0;max-width:100%}
+  main .grid>*,main .flex>*{min-width:0;max-width:100%}
+  main .truncate{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  main button{min-width:0}
+  main img,main svg{max-width:100%}
+}
