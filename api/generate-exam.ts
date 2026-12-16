@@ -1,13 +1,11 @@
 import { getAdminApp, requireActiveSubscription, requireIdentity } from './_auth.js';
-import { generateWithGemini, InvalidGeneratedOutputError } from './_aiProviders.js';
-
-export const config = { runtime: 'nodejs', maxDuration: 180 };
 
 type Request = { method?: string; headers?: Record<string, string | string[] | undefined>; body?: unknown };
 type Response = { status: (code: number) => Response; json: (value: unknown) => void };
 type QuestionType = 'single' | 'multiple' | 'true-false';
 type ExamQuestion = { text: string; type: QuestionType; options: string[]; correct: number[]; explanation: string; source?: string };
 
+const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const MAX_SOURCE_CHARS = 180_000;
 const MAX_QUESTIONS = 50;
 
@@ -15,43 +13,33 @@ function jsonResponse(res: Response, status: number, payload: unknown) {
   res.status(status).json(payload);
 }
 
-function parseJson(text: string, expectedCount: number): { questions: ExamQuestion[] } {
+function parseJson(text: string): { questions?: ExamQuestion[] } {
   const cleaned = text.trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-  let parsed: { questions?: unknown };
-  try {
-    parsed = JSON.parse(cleaned) as { questions?: unknown };
-  } catch {
-    throw new InvalidGeneratedOutputError();
-  }
-  if (!Array.isArray(parsed.questions) || parsed.questions.length !== expectedCount) throw new InvalidGeneratedOutputError();
-  try {
-    const questions = parsed.questions.map((item): ExamQuestion => {
-      const value = item as Record<string, unknown>;
-      const type = value.type === 'multiple' || value.type === 'true-false' ? value.type : 'single';
-      const options = Array.isArray(value.options) ? value.options.map(String).map(option => option.trim()).filter(Boolean) : [];
-      const correct = Array.isArray(value.correct) ? value.correct.map(Number) : [Number(value.correct)];
-      const expectedOptions = type === 'true-false' ? 2 : 4;
-      const validCorrect = (type === 'single' || type === 'true-false' ? correct.length === 1 : correct.length >= 2)
-        && correct.every(index => Number.isInteger(index) && index >= 0 && index < expectedOptions)
-        && new Set(correct).size === correct.length;
-      const validTrueFalse = type !== 'true-false' || (options[0] === 'صحيح' && options[1] === 'خطأ');
-      if (!String(value.text || '').trim() || options.length !== expectedOptions || !validCorrect || !validTrueFalse) {
-        throw new InvalidGeneratedOutputError();
-      }
-      return {
-        text: String(value.text).trim(),
-        type,
-        options,
-        correct,
-        explanation: String(value.explanation || '').trim(),
-        ...(value.source ? { source: String(value.source).trim() } : {}),
-      };
-    });
-    return { questions };
-  } catch (error) {
-    if (error instanceof InvalidGeneratedOutputError) throw error;
-    throw new InvalidGeneratedOutputError();
-  }
+  const parsed = JSON.parse(cleaned) as { questions?: unknown };
+  if (!Array.isArray(parsed.questions)) throw new Error('Gemini returned an invalid question set.');
+  const questions = parsed.questions.map((item): ExamQuestion => {
+    const value = item as Record<string, unknown>;
+    const type = value.type === 'multiple' || value.type === 'true-false' ? value.type : 'single';
+    const options = Array.isArray(value.options) ? value.options.map(String).map(option => option.trim()).filter(Boolean) : [];
+    const correct = Array.isArray(value.correct) ? value.correct.map(Number) : [Number(value.correct)];
+    const expectedOptions = type === 'true-false' ? 2 : 4;
+    const validCorrect = (type === 'single' || type === 'true-false' ? correct.length === 1 : correct.length >= 2)
+      && correct.every(index => Number.isInteger(index) && index >= 0 && index < expectedOptions)
+      && new Set(correct).size === correct.length;
+    const validTrueFalse = type !== 'true-false' || (options[0] === 'صحيح' && options[1] === 'خطأ');
+    if (!String(value.text || '').trim() || options.length !== expectedOptions || !validCorrect || !validTrueFalse) {
+      throw new Error('Gemini returned an invalid question.');
+    }
+    return {
+      text: String(value.text).trim(),
+      type,
+      options,
+      correct,
+      explanation: String(value.explanation || '').trim(),
+      ...(value.source ? { source: String(value.source).trim() } : {}),
+    };
+  });
+  return { questions };
 }
 
 export default async function handler(req: Request, res: Response) {
@@ -71,7 +59,7 @@ export default async function handler(req: Request, res: Response) {
     const status = message === 'Active subscription required.' ? 403 : 503;
     return jsonResponse(res, status, { error: status === 403 ? 'إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.' : 'تعذر التحقق من الاشتراك حالياً.' });
   }
-  if (!process.env.GEMINI_API_KEY?.trim()) return jsonResponse(res, 503, { error: 'لم يتم إعداد مفتاح Gemini على الخادم.' });
+  if (!process.env.GEMINI_API_KEY) return jsonResponse(res, 503, { error: 'Gemini is not configured on Vercel yet.' });
 
   const body = (req.body || {}) as Record<string, unknown>;
   const sourceText = typeof body.sourceText === 'string' ? body.sourceText.trim() : '';
@@ -106,15 +94,18 @@ export default async function handler(req: Request, res: Response) {
   ].join('\n\n');
 
   try {
-    const text = await generateWithGemini(prompt);
-    const result = parseJson(text, requestedQuestions);
-    const generatedBy = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
-    return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy, ownerUid: identity.uid, remainingAttempts, quotaResetAt });
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: 0.35 } }),
+    });
+    const data = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; error?: { message?: string } };
+    if (!response.ok) return jsonResponse(res, response.status >= 500 ? 502 : response.status, { error: data.error?.message || 'Gemini request failed.' });
+    const text = data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
+    const result = parseJson(text);
+    return jsonResponse(res, 200, { exam: { ...result, difficulty }, generatedBy: MODEL, ownerUid: identity.uid, remainingAttempts, quotaResetAt });
   } catch (error) {
-    const failure = error as { status?: number; provider?: string };
-    console.error('[generate-exam] provider request failed', { provider: failure.provider || 'unknown', status: failure.status || 'network-or-output' });
-    const status = failure.status === 429 ? 429 : failure.status === 503 ? 503 : 502;
-    return jsonResponse(res, status, { error: 'تعذر إنشاء الاختبار حالياً. حاول مرة أخرى بعد قليل.' });
+    return jsonResponse(res, 502, { error: error instanceof Error ? error.message : 'Could not generate the exam.' });
   }
 }
 import { consumePdfExamGeneration, type QuotaFirestore } from './_pdfExamQuota.js';
