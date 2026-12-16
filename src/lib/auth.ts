@@ -118,7 +118,13 @@ export function getStoredUser(): AppUser | null {
 
 export function observeAuth(callback: (user: AppUser | null) => void) {
   if (!auth || !firebaseEnabled) { callback(null); return () => undefined; }
-  return onAuthStateChanged(auth, async (user) => { callback(user ? await mapUser(user) : null); });
+  return onAuthStateChanged(auth, async (user) => {
+    if (!user) { callback(null); return; }
+    const token = await user.getIdTokenResult();
+    const isAdmin = isAdminIdentity(user.email, user.emailVerified, token.claims.admin);
+    if (!user.emailVerified && !isAdmin) { callback(null); return; }
+    callback(await mapUser(user));
+  });
 }
 
 export async function getCurrentUserIdToken() {
