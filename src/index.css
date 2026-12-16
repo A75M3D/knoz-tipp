@@ -153,3 +153,8 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 .dark main [role="alert"]{color:#ffd9d5}
 .dark main [role="status"]{color:#e8f5f3}
 .dark main .shadow-soft,.dark main .shadow-2xl{box-shadow:0 14px 34px rgba(0,0,0,.22)}
+/* The hero intentionally remains a light brand panel; keep its text dark for readable contrast. */
+.dark .auth-inspired-hero{color:#123548}
+.dark .auth-inspired-hero h1{color:#123548!important}
+.dark .auth-inspired-hero p{color:#48636b!important}
+.dark .auth-inspired-hero .text-teal{color:#078c97!important}
