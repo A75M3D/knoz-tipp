@@ -248,9 +248,9 @@ function Profile({ user, progress, onNotify, onAcademicLevelChange, invoice, sub
           {uploadingPhoto ? <RefreshCw size={15} className="animate-spin" /> : <Plus size={19} strokeWidth={3} />}
         </label>
       </div>
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 text-right">
         <span className="inline-flex items-center gap-1 rounded-full border border-[#b7deda] bg-[#eefaf8] px-2.5 py-1 text-[10px] font-extrabold text-teal"><UserRound size={12} />ملف الطالب</span>
-        <h2 className="mt-2 truncate bg-gradient-to-l from-[#075665] via-[#087f8c] to-[#0b9ba2] bg-clip-text font-display text-xl font-extrabold text-transparent">{user?.name || 'زائر'}</h2>
+        <h2 className="mt-2 truncate font-display text-xl font-extrabold text-[#075665]">{user?.name || 'زائر'}</h2>
       </div>
     </div>
     <div className="mt-5 rounded-2xl border border-[#e4eef0] bg-white p-5 shadow-soft"><div className="mb-4 flex items-center gap-2"><Settings className="text-teal" /><h3 className="font-display text-lg">الإعدادات</h3></div><div className="grid gap-3 md:grid-cols-2"><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><UserRound size={14} />الاسم</span><div className="flex gap-2"><input value={name} onChange={e => setName(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-[#e4eef0] p-3 text-sm"/><button type="button" onClick={() => void updateName()} className="rounded-xl bg-teal px-3 text-xs font-bold text-white">حفظ</button></div></label><label className="text-xs font-bold"><span className="mb-1 flex items-center gap-1"><GraduationCap size={14} />المستوى الأكاديمي</span><select value={user?.academicLevel || 1} onChange={e => onAcademicLevelChange(Number(e.target.value))} className="w-full rounded-xl border border-[#e4eef0] p-3 text-sm">{[1, 2, 3, 4, 5, 6].map(level => <option key={level} value={level}>المستوى {level}</option>)}</select></label></div><div className="mt-3 rounded-xl border border-[#e4eef0] bg-[#f8fbfb] p-3"><span className="flex items-center gap-1 text-xs font-bold text-deep"><Mail size={14} />البريد الإلكتروني</span><p className="mt-2 break-all text-sm text-slate-600">{user?.email || 'سجل الدخول لحفظ تقدمك'}</p></div></div>
