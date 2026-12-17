@@ -18,19 +18,7 @@ npx tsc --noEmit
 
 ## Vercel
 
-Vercel هو الإنتاج المقصود. أضف متغيرات Firebase التالية في Vercel Project Settings → Environment Variables لكل من بيئات `Production` و`Preview` عند الحاجة:
-
-```text
-VITE_FIREBASE_API_KEY
-VITE_FIREBASE_AUTH_DOMAIN
-VITE_FIREBASE_PROJECT_ID
-VITE_FIREBASE_STORAGE_BUCKET
-VITE_FIREBASE_MESSAGING_SENDER_ID
-VITE_FIREBASE_APP_ID
-VITE_FIREBASE_MEASUREMENT_ID
-```
-
-هذه قيم إعدادات عميل Firebase وستُضمّن في حزمة المتصفح أثناء البناء، لذلك لا تُعامل كأسرار حقيقية؛ الحماية الفعلية تكون عبر Firebase Authentication وFirestore/Storage Rules. أما المتغيرات التالية فتبقى server-only ولا يجوز أن تبدأ بـ`VITE_`: `GEMINI_API_KEY` و`FIREBASE_PROJECT_ID` و`FIREBASE_CLIENT_EMAIL` و`FIREBASE_PRIVATE_KEY`. يجب ضبطها أيضاً في Vercel Project Settings → Environment Variables، وعدم وضعها في الواجهة أو Firestore أو Git. Gemini هو مزود الذكاء الاصطناعي الوحيد المستخدم لاستخلاص النص وتحليله وتوليد أسئلة الاختبار؛ عند تعذره يعرض النظام رسالة خطأ ولا ينتقل إلى مزود آخر. استخدم `GEMINI_MODEL` لتحديد نموذج Gemini اختيارياً، و`AI_PROVIDER_TIMEOUT_MS` لضبط مهلة الطلب.
+Vercel هو الإنتاج المقصود. يجب ضبط `GEMINI_API_KEY` في Vercel Project Settings → Environment Variables، وعدم وضعه في الواجهة أو Firestore أو Git. Gemini هو مزود الذكاء الاصطناعي الوحيد المستخدم لاستخلاص النص وتحليله وتوليد أسئلة الاختبار؛ عند تعذره يعرض النظام رسالة خطأ ولا ينتقل إلى مزود آخر. استخدم `GEMINI_MODEL` لتحديد نموذج Gemini اختيارياً، و`AI_PROVIDER_TIMEOUT_MS` لضبط مهلة الطلب.
 
 لا يُرسل ملف PDF نفسه إلى Gemini؛ يرسل الخادم النص المستخرج فقط لتوليد الأسئلة. مسار API مضبوط على 180 ثانية كحد أقصى وفق Vercel. بعد تعديل الأسرار في Vercel، أعد نشر الـdeployment للتحقق من الإعداد.
 
