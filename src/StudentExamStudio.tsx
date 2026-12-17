@@ -7,6 +7,7 @@ import { getStoredUser } from './lib/auth';
 import { deleteLocalStudentExam, loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
 import { isSubscriptionWindowActive } from './lib/subscription';
 import { selectFilesWithinQuota } from './lib/pdfExamQuota';
+import { cancelPdfExamGeneration, getPdfExamGeneration, startPdfExamGeneration, subscribePdfExamGeneration, type PdfExamGenerationState } from './lib/pdfExamGeneration';
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 5;
@@ -47,6 +48,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [quota, setQuota] = useState<StudentPdfExamQuota | null>(null);
   const [quotaLoading, setQuotaLoading] = useState(false);
   const [subscriptionNow, setSubscriptionNow] = useState(() => Date.now());
+  const [generationJob, setGenerationJob] = useState<PdfExamGenerationState | null>(() => ownerUid ? getPdfExamGeneration(ownerUid) : null);
   const active = documents.find(document => document.id === activeId) || null;
   const hasLiveSubscription = () => subscribed && isSubscriptionWindowActive(subscriptionStartsAt, subscriptionEndsAt, Date.now());
   const guardSubscription = (message: string) => {
@@ -88,6 +90,17 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   }, [ownerUid]);
 
   useEffect(() => {
+    const syncGeneration = () => {
+      const next = ownerUid ? getPdfExamGeneration(ownerUid) : null;
+      setGenerationJob(next);
+      setLoading(next?.status === 'running');
+      if (ownerUid && next?.status !== 'running') setDocuments(loadLocalStudentExams(localStorage, ownerUid));
+    };
+    syncGeneration();
+    return subscribePdfExamGeneration(syncGeneration);
+  }, [ownerUid]);
+
+  useEffect(() => {
     if (subscriptionLoading || !ownerUid || !subscriptionActiveNow) { setQuota(null); setQuotaLoading(false); return; }
     let cancelled = false;
     setQuotaLoading(true);
@@ -117,21 +130,26 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     const { selected, omitted } = selectFilesWithinQuota(Array.from(files), quota.remaining, MAX_FILES);
     const selectionNotice = omitted > 0 ? `تم اختيار أول ${selected.length} ملف فقط بحسب الرصيد المتبقي والحد الأقصى للساعة.` : '';
     if (selectionNotice) setMessage(selectionNotice);
+    if (getPdfExamGeneration(ownerUid)?.status === 'running') return setError('يوجد توليد اختبار قيد التنفيذ. يمكنك إلغاؤه أولاً إذا أردت.');
     if (selected.some(file => (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) || file.size > MAX_FILE_SIZE)) {
       return setError('اختر ملفاً بصيغة PDF وبحجم لا يتجاوز 25 ميجابايت لكل ملف.');
     }
     setLoading(true);
-    try {
-      const generated: ExamDocument[] = [];
+    const generated: ExamDocument[] = [];
+    const task = startPdfExamGeneration(ownerUid, selected.length, async ({ update, isCancelled }) => {
       for (const file of selected) {
+        if (isCancelled()) throw new Error('تم إلغاء عملية توليد الاختبار.');
+        update(generated.length, file.name);
         const id = await documentId(file, ownerUid);
         const stored = readLocalStudentExam(localStorage, ownerUid, id);
         if (stored && stored.exam.difficulty === difficulty) {
           generated.push(stored);
           setDocuments(current => mergeDocuments(current, [stored]));
+          update(generated.length, file.name);
           continue;
         }
         const extracted = await extractPdfText(file);
+        if (isCancelled()) throw new Error('تم إلغاء عملية توليد الاختبار.');
         const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty);
         const now = new Date().toISOString();
         const record: ExamDocument = {
@@ -142,7 +160,17 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         saveLocalStudentExam(localStorage, record);
         generated.push(record);
         setDocuments(current => mergeDocuments(current, [record]));
+        update(generated.length, file.name);
       }
+    });
+    try {
+      await task.promise;
+      const finalJob = getPdfExamGeneration(ownerUid);
+      if (finalJob?.status === 'cancelled') {
+        setMessage('تم إلغاء عملية توليد الاختبار بناءً على طلبك.');
+        return;
+      }
+      if (finalJob?.status === 'failed') throw new Error(finalJob.error || 'تعذر تحليل الملفات وإنشاء الاختبارات.');
       setDocuments(current => mergeDocuments(current, generated));
       const first = generated[0] || null;
       setActiveId(first?.id || null);
@@ -151,7 +179,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         setAnswers(first.answers || []);
         setResult(first.attempts[first.attempts.length - 1] || null); setScoreNotice(null);
       } else setAnswers([]);
-      setMessage(`${selectionNotice ? `${selectionNotice} ` : ''}تم إنشاء أو استعادة ${generated.length} اختبار مستقل. محتوى الأسئلة والإجابات والتقدم والنتائج محفوظة على هذا الجهاز فقط.`);
+      setMessage(`${selectionNotice ? `${selectionNotice} ` : ''}تم إنشاء أو استعادة ${generated.length} اختبار مستقل. يمكنك الانتقال بين الصفحات، وستستمر العملية حتى تكتمل أو تلغيها يدوياً.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر تحليل الملفات وإنشاء الاختبارات.');
     } finally {
@@ -265,6 +293,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       </button>
     </div>
     {(message || error) && <div className={`mt-4 flex items-start gap-2 rounded-xl p-3 text-xs leading-6 ${error ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-mint text-deep'}`} role={error ? 'alert' : 'status'}>{error ? <AlertTriangle size={17}/> : <CheckCircle2 size={17}/>}<span>{error || message}</span></div>}
+    {generationJob?.status === 'running' && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal/20 bg-mint p-4 text-sm text-deep" role="status"><div><b className="block">جاري توليد الاختبارات</b><span className="text-xs leading-6">{generationJob.completed} من {generationJob.total} مكتمل{generationJob.currentFile ? ` — ${generationJob.currentFile}` : ''}. العملية تستمر عند التنقل بين صفحات التطبيق ولا تتوقف إلا عند اكتمالها أو إلغائها يدوياً.</span></div><button type="button" onClick={() => ownerUid && cancelPdfExamGeneration(ownerUid)} className="rounded-xl border border-[#c85f50] px-3 py-2 text-xs font-bold text-[#c85f50]">إلغاء العملية</button></div>}
     {documents.length > 0 && <div className="mt-5 grid gap-3 md:grid-cols-3">{documents.map(document => <button type="button" key={document.id} onClick={() => selectDocument(document)} className={`rounded-2xl border p-4 text-right ${document.id === activeId ? 'border-teal bg-mint' : 'border-[#e4eef0] bg-white'}`}><FileText className="text-teal" size={20}/><b className="mt-2 block truncate text-sm">{document.name}</b><small className="text-xs text-slate-500">{document.exam.questions.length} أسئلة • {document.attempts.length} محاولة تدريب محفوظة محلياً</small></button>)}</div>}
     {active && <div className="mt-5 rounded-3xl border border-[#e4eef0] bg-white p-5 shadow-soft"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><FileText className="text-teal" size={20}/><div><b className="block truncate text-sm">{active.name}</b><small className="text-xs text-slate-500">{active.exam.questions.length} أسئلة • جميع بيانات التدريب محفوظة محلياً</small></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void download(false)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>الامتحان PDF</button><button type="button" onClick={() => void download(true)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>مفتاح الإجابة</button><button type="button" onClick={deleteActiveExam} className="flex items-center gap-1 rounded-xl border border-[#efb0a5] px-3 py-2 text-xs font-bold text-[#c85f50]"><Trash2 size={14}/>حذف نهائي</button></div></div>
       {!result && <><div className="space-y-5">{active.exam.questions.map((question, index) => <Question key={`${active.id}-${index}`} question={question} index={index} value={answers[index] || []} onChange={option => setAnswer(index, option, question.type === 'multiple')}/>)}</div>
