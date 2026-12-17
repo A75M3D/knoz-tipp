@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, FileText, History, Loader2, LockKeyhole, RefreshCw, UploadCloud } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileText, History, Loader2, LockKeyhole, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
 import { generateExamFromText, type GeneratedExam, type GeneratedExamQuestion, type QuestionType } from './lib/aiExam';
 import { extractPdfText } from './lib/pdfText';
 import { getStudentPdfExamQuota, type StudentPdfExamQuota } from './lib/firestore';
 import { getStoredUser } from './lib/auth';
-import { loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
+import { deleteLocalStudentExam, loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
 import { isSubscriptionWindowActive } from './lib/subscription';
 import { selectFilesWithinQuota } from './lib/pdfExamQuota';
 
@@ -207,6 +207,21 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     setMessage('ابدأ محاولة جديدة، وبالتوفيق.');
   };
 
+  const deleteActiveExam = () => {
+    if (!active || !window.confirm(`حذف ملف الاختبار «${active.name}» نهائياً؟ سيتم حذف الأسئلة والنتائج المحفوظة على هذا الجهاز ولا يمكن التراجع.`)) return;
+    deleteLocalStudentExam(localStorage, ownerUid, active.id);
+    if (localStorage.getItem(privateExamActiveKey(ownerUid)) === active.id) localStorage.removeItem(privateExamActiveKey(ownerUid));
+    const remaining = documents.filter(document => document.id !== active.id);
+    setDocuments(remaining);
+    const next = remaining[0] || null;
+    setActiveId(next?.id || null);
+    if (next) localStorage.setItem(privateExamActiveKey(ownerUid), next.id);
+    setAnswers(next?.answers || []);
+    setResult(next?.attempts[next.attempts.length - 1] || null);
+    setScoreNotice(null);
+    setMessage('تم حذف ملف الاختبار ونتائجه نهائياً من هذا الجهاز.');
+  };
+
   const download = async (answerKey = false) => {
     if (!active || !guardSubscription('تنزيل الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
     const mod = await import('html2pdf.js'); const pdf = (mod as any).default || mod;
@@ -251,7 +266,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     </div>
     {(message || error) && <div className={`mt-4 flex items-start gap-2 rounded-xl p-3 text-xs leading-6 ${error ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-mint text-deep'}`} role={error ? 'alert' : 'status'}>{error ? <AlertTriangle size={17}/> : <CheckCircle2 size={17}/>}<span>{error || message}</span></div>}
     {documents.length > 0 && <div className="mt-5 grid gap-3 md:grid-cols-3">{documents.map(document => <button type="button" key={document.id} onClick={() => selectDocument(document)} className={`rounded-2xl border p-4 text-right ${document.id === activeId ? 'border-teal bg-mint' : 'border-[#e4eef0] bg-white'}`}><FileText className="text-teal" size={20}/><b className="mt-2 block truncate text-sm">{document.name}</b><small className="text-xs text-slate-500">{document.exam.questions.length} أسئلة • {document.attempts.length} محاولة تدريب محفوظة محلياً</small></button>)}</div>}
-    {active && <div className="mt-5 rounded-3xl border border-[#e4eef0] bg-white p-5 shadow-soft"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><FileText className="text-teal" size={20}/><div><b className="block truncate text-sm">{active.name}</b><small className="text-xs text-slate-500">{active.exam.questions.length} أسئلة • جميع بيانات التدريب محفوظة محلياً</small></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void download(false)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>الامتحان PDF</button><button type="button" onClick={() => void download(true)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>مفتاح الإجابة</button></div></div>
+    {active && <div className="mt-5 rounded-3xl border border-[#e4eef0] bg-white p-5 shadow-soft"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><FileText className="text-teal" size={20}/><div><b className="block truncate text-sm">{active.name}</b><small className="text-xs text-slate-500">{active.exam.questions.length} أسئلة • جميع بيانات التدريب محفوظة محلياً</small></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={() => void download(false)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>الامتحان PDF</button><button type="button" onClick={() => void download(true)} className="flex items-center gap-1 rounded-xl border border-teal px-3 py-2 text-xs font-bold text-teal"><Download size={14}/>مفتاح الإجابة</button><button type="button" onClick={deleteActiveExam} className="flex items-center gap-1 rounded-xl border border-[#efb0a5] px-3 py-2 text-xs font-bold text-[#c85f50]"><Trash2 size={14}/>حذف نهائي</button></div></div>
       {!result && <><div className="space-y-5">{active.exam.questions.map((question, index) => <Question key={`${active.id}-${index}`} question={question} index={index} value={answers[index] || []} onChange={option => setAnswer(index, option, question.type === 'multiple')}/>)}</div>
       <button type="button" onClick={submitPrivateAttempt} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-teal py-3.5 text-sm font-bold text-white">تقديم الاختبار وتصحيحه <CheckCircle2 size={17}/></button></>}
     </div>}

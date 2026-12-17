@@ -61,3 +61,7 @@ export function loadLocalStudentExams(storage: Pick<Storage, 'length' | 'key' | 
 export function saveLocalStudentExam(storage: Pick<Storage, 'setItem'>, exam: LocalStudentExam) {
   storage.setItem(privateExamKey(exam.ownerUid, exam.id), JSON.stringify(exam));
 }
+
+export function deleteLocalStudentExam(storage: Pick<Storage, 'removeItem'>, ownerUid: string, id: string) {
+  storage.removeItem(privateExamKey(ownerUid, id));
+}
