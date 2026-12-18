@@ -68,3 +68,22 @@ export async function readPdfExamQuota(firestore: Pick<QuotaFirestore, 'doc' | '
   const snapshot = reference.get ? await reference.get() : await firestore.get(reference);
   return pdfExamQuotaFromTimestamps(snapshot.exists ? snapshot.data()?.requestTimestamps : [], now);
 }
+
+export type FreePdfExamTrial = { trialUsed: boolean; trialAvailable: boolean };
+
+export async function readFreePdfExamTrial(firestore: Pick<QuotaFirestore, 'doc' | 'get'>, uid: string): Promise<FreePdfExamTrial> {
+  const reference = firestore.doc(`freePdfExamTrials/${uid}`);
+  const snapshot = reference.get ? await reference.get() : await firestore.get(reference);
+  const trialUsed = Boolean(snapshot.exists && snapshot.data()?.usedAt);
+  return { trialUsed, trialAvailable: !trialUsed };
+}
+
+export async function consumeFreePdfExamTrial(firestore: QuotaFirestore, uid: string) {
+  const reference = firestore.doc(`freePdfExamTrials/${uid}`);
+  return firestore.runTransaction(async transaction => {
+    const snapshot = await transaction.get(reference);
+    if (snapshot.exists && snapshot.data()?.usedAt) return { allowed: false as const };
+    transaction.set(reference, { usedAt: new Date() }, { merge: true });
+    return { allowed: true as const };
+  });
+}

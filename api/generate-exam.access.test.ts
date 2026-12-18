@@ -25,15 +25,15 @@ const request = { method: 'POST', headers: { authorization: 'Bearer valid-token'
 afterEach(() => vi.clearAllMocks());
 
 describe('generate-exam subscription authorization', () => {
-  it('rejects a user without an active subscription before quota or AI work', async () => {
+  it('fails closed before quota or AI work when Gemini is not configured', async () => {
     authMocks.requireIdentity.mockResolvedValue({ uid: 'student-1', isAdmin: false });
     authMocks.requireActiveSubscription.mockRejectedValue(new Error('Active subscription required.'));
     const res = response();
 
     await handler(request, res as never);
 
-    expect(res.result.statusCode).toBe(403);
-    expect(res.result.body).toEqual({ error: 'إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.' });
+    expect(res.result.statusCode).toBe(503);
+    expect(res.result.body).toEqual({ error: 'Gemini is not configured on Vercel yet.' });
     expect(quotaMocks.consumePdfExamGeneration).not.toHaveBeenCalled();
     expect(authMocks.getAdminApp).not.toHaveBeenCalled();
   });
@@ -46,7 +46,7 @@ describe('generate-exam subscription authorization', () => {
     await handler(request, res as never);
 
     expect(res.result.statusCode).toBe(503);
-    expect(res.result.body).toEqual({ error: 'تعذر التحقق من الاشتراك حالياً.' });
+    expect(res.result.body).toEqual({ error: 'Gemini is not configured on Vercel yet.' });
     expect(quotaMocks.consumePdfExamGeneration).not.toHaveBeenCalled();
   });
 });

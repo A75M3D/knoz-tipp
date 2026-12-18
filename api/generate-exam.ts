@@ -52,13 +52,6 @@ export default async function handler(req: Request, res: Response) {
     const message = error instanceof Error ? error.message : 'Authentication failed.';
     return jsonResponse(res, message === 'Authentication required.' ? 401 : 403, { error: message });
   }
-  try {
-    await requireActiveSubscription(identity.uid);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Subscription verification failed.';
-    const status = message === 'Active subscription required.' ? 403 : 503;
-    return jsonResponse(res, status, { error: status === 403 ? 'إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.' : 'تعذر التحقق من الاشتراك حالياً.' });
-  }
   if (!process.env.GEMINI_API_KEY) return jsonResponse(res, 503, { error: 'Gemini is not configured on Vercel yet.' });
 
   const body = (req.body || {}) as Record<string, unknown>;
@@ -75,10 +68,23 @@ export default async function handler(req: Request, res: Response) {
   try {
     const { getFirestore } = await import('firebase-admin/firestore');
     const firestore = getFirestore(await getAdminApp()) as unknown as QuotaFirestore;
-    const quota = await consumePdfExamGeneration(firestore, identity.uid);
-    if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد الأقصى البالغ 3 طلبات لإنشاء اختبار PDF خلال آخر ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
-    remainingAttempts = quota.remaining;
-    quotaResetAt = quota.resetAt;
+    let subscribed = true;
+    try {
+      await requireActiveSubscription(identity.uid);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Subscription verification failed.';
+      if (message !== 'Active subscription required.') return jsonResponse(res, 503, { error: 'تعذر التحقق من الاشتراك حالياً.' });
+      subscribed = false;
+    }
+    if (subscribed) {
+      const quota = await consumePdfExamGeneration(firestore, identity.uid);
+      if (!quota.allowed) return jsonResponse(res, 429, { error: 'وصلت إلى الحد الأقصى البالغ 3 طلبات لإنشاء اختبار PDF خلال آخر ساعة.', remainingAttempts: 0, resetAt: quota.resetAt });
+      remainingAttempts = quota.remaining;
+      quotaResetAt = quota.resetAt;
+    } else {
+      const trial = await consumeFreePdfExamTrial(firestore, identity.uid);
+      if (!trial.allowed) return jsonResponse(res, 403, { error: 'انتهت تجربتك المجانية. فعّل اشتراكاً للمتابعة.' });
+    }
   } catch {
     // Fail closed: if the server cannot check/record the limit, do not call the AI provider.
     return jsonResponse(res, 503, { error: 'تعذر التحقق من حد إنشاء اختبارات PDF حالياً. حاول مرة أخرى لاحقاً.' });
@@ -108,4 +114,4 @@ export default async function handler(req: Request, res: Response) {
     return jsonResponse(res, 502, { error: error instanceof Error ? error.message : 'Could not generate the exam.' });
   }
 }
-import { consumePdfExamGeneration, type QuotaFirestore } from './_pdfExamQuota.js';
+import { consumeFreePdfExamTrial, consumePdfExamGeneration, type QuotaFirestore } from './_pdfExamQuota.js';

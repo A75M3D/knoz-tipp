@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consumePdfExamGeneration, PDF_EXAM_GENERATION_LIMIT, PDF_EXAM_GENERATION_WINDOW_MS, pdfExamQuotaFromTimestamps, type QuotaDocumentReference, type QuotaDocumentSnapshot, type QuotaTransaction } from './_pdfExamQuota.js';
+import { consumeFreePdfExamTrial, consumePdfExamGeneration, PDF_EXAM_GENERATION_LIMIT, PDF_EXAM_GENERATION_WINDOW_MS, pdfExamQuotaFromTimestamps, readFreePdfExamTrial, type QuotaDocumentReference, type QuotaDocumentSnapshot, type QuotaTransaction } from './_pdfExamQuota.js';
 
 class MemoryQuotaStore {
   private values = new Map<string, Record<string, unknown>>();
@@ -59,5 +59,27 @@ describe('PDF exam generation quota', () => {
     const results = await Promise.all(Array.from({ length: 6 }, () => consumePdfExamGeneration(store, 'student-a', now)));
     expect(results.filter(result => result.allowed)).toHaveLength(3);
     expect(results.filter(result => !result.allowed)).toHaveLength(3);
+  });
+
+  it('reports one free trial when its document is absent and marks it used afterward', async () => {
+    const store = new MemoryQuotaStore();
+    expect(await readFreePdfExamTrial(store, 'student-a')).toEqual({ trialUsed: false, trialAvailable: true });
+    expect((await consumeFreePdfExamTrial(store, 'student-a')).allowed).toBe(true);
+    expect(await readFreePdfExamTrial(store, 'student-a')).toEqual({ trialUsed: true, trialAvailable: false });
+  });
+
+  it('allows only one concurrent free-trial consumption per UID', async () => {
+    const store = new MemoryQuotaStore();
+    const results = await Promise.all(Array.from({ length: 4 }, () => consumeFreePdfExamTrial(store, 'student-a')));
+    expect(results.filter(result => result.allowed)).toHaveLength(1);
+    expect(results.filter(result => !result.allowed)).toHaveLength(3);
+  });
+
+  it('does not affect the regular subscriber quota', async () => {
+    const store = new MemoryQuotaStore();
+    await consumeFreePdfExamTrial(store, 'student-a');
+    const quota = await consumePdfExamGeneration(store, 'student-a', now);
+    expect(quota.allowed).toBe(true);
+    expect(quota.remaining).toBe(PDF_EXAM_GENERATION_LIMIT - 1);
   });
 });

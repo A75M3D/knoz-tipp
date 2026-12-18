@@ -54,13 +54,13 @@ export async function getCourses(): Promise<Subject[]> {
 
 
 
-export type StudentPdfExamQuota = { used: number; remaining: number; resetAt: string | null };
+export type StudentPdfExamQuota = { used: number; remaining: number; resetAt: string | null; subscribed: boolean; trialUsed: boolean; trialAvailable: boolean };
 export async function getStudentPdfExamQuota(): Promise<StudentPdfExamQuota> {
   const token = await getCurrentUserIdToken();
   const response = await fetch('/api/student-exam-quota', { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (!response.ok) throw new Error(apiErrorMessage(payload.error, 'تعذر التحقق من رصيد المحاولات.'));
-  return { used: Number(payload.used) || 0, remaining: Math.max(0, Math.min(3, Number(payload.remaining) || 0)), resetAt: typeof payload.resetAt === 'string' ? payload.resetAt : null };
+  return { used: Number(payload.used) || 0, remaining: Math.max(0, Math.min(3, Number(payload.remaining) || 0)), resetAt: typeof payload.resetAt === 'string' ? payload.resetAt : null, subscribed: payload.subscribed === true, trialUsed: payload.trialUsed === true, trialAvailable: payload.trialAvailable === true };
 }
 
 export async function saveExamResult(uid: string, examId: string, score: number) { if (!db || !firebaseEnabled) return false; await addDoc(collection(db, 'results'), { userId: uid, examId, score: Number(score), createdAt: new Date().toISOString() }); return true; }

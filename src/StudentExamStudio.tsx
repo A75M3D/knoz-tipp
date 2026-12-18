@@ -57,6 +57,9 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     return false;
   };
   const subscriptionActiveNow = subscribed && isSubscriptionWindowActive(subscriptionStartsAt, subscriptionEndsAt, subscriptionNow);
+  const trialAvailable = Boolean(!subscribed && quota?.trialAvailable);
+  const trialUsed = Boolean(!subscribed && quota?.trialUsed);
+  const examAccess = subscriptionActiveNow || trialAvailable || trialUsed;
 
   useEffect(() => {
     const refreshClock = () => setSubscriptionNow(Date.now());
@@ -88,7 +91,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   }, [ownerUid]);
 
   useEffect(() => {
-    if (subscriptionLoading || !ownerUid || !subscriptionActiveNow) { setQuota(null); setQuotaLoading(false); return; }
+    if (subscriptionLoading || !ownerUid) { setQuota(null); setQuotaLoading(false); return; }
     let cancelled = false;
     setQuotaLoading(true);
     getStudentPdfExamQuota()
@@ -102,7 +105,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
 
 
   const refreshQuota = async () => {
-    if (!guardSubscription('إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
+    if (!subscriptionActiveNow && !quota?.trialAvailable && !quota?.trialUsed) return;
     try { setQuota(await getStudentPdfExamQuota()); } catch { /* The server-side limit still protects generation. */ }
   };
 
@@ -111,10 +114,11 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     setError(''); setMessage(''); setResult(null); setScoreNotice(null);
     if (!ownerUid) return setError('سجّل الدخول بحساب الطالب قبل إنشاء اختبار PDF.');
     if (subscriptionLoading) return setError('جارٍ التحقق من الاشتراك، حاول بعد لحظات.');
-    if (!guardSubscription('إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
+    const canUseTrial = !subscriptionActiveNow && trialAvailable;
+    if (!subscriptionActiveNow && !canUseTrial) return setError(trialUsed ? 'انتهت تجربتك المجانية. فعّل اشتراكاً للمتابعة.' : 'إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري أو تجربة مجانية واحدة.');
     if (!quota) return setError('تعذر التحقق من رصيد إنشاء الاختبارات. أعد تحميل الصفحة وحاول مجدداً.');
-    if (quota.remaining === 0) return setError('وصلت إلى الحد الأقصى للساعة. تتوفر محاولة جديدة بعد انتهاء نافذة الساعة.');
-    const { selected, omitted } = selectFilesWithinQuota(Array.from(files), quota.remaining, MAX_FILES);
+    if (!canUseTrial && quota.remaining === 0) return setError('وصلت إلى الحد الأقصى للساعة. تتوفر محاولة جديدة بعد انتهاء نافذة الساعة.');
+    const { selected, omitted } = selectFilesWithinQuota(Array.from(files), canUseTrial ? 1 : quota.remaining, MAX_FILES);
     const selectionNotice = omitted > 0 ? `تم اختيار أول ${selected.length} ملف فقط بحسب الرصيد المتبقي والحد الأقصى للساعة.` : '';
     if (selectionNotice) setMessage(selectionNotice);
     if (selected.some(file => (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) || file.size > MAX_FILE_SIZE)) {
@@ -161,7 +165,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const selectDocument = (document: ExamDocument) => {
-    if (!guardSubscription('فتح الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
+    if (!examAccess) return setError('فتح الاختبارات متاح بعد تفعيل اشتراك ساري أو تجربة مجانية واحدة.');
     setActiveId(document.id);
     localStorage.setItem(privateExamActiveKey(ownerUid), document.id);
     setAnswers(document.answers || []);
@@ -170,7 +174,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const setAnswer = (questionIndex: number, optionIndex: number, multiple: boolean) => {
-    if (!active || !guardSubscription('الإجابة عن الاختبارات متاحة بعد تفعيل اشتراك ساري.')) return;
+    if (!active || !examAccess) return;
     const next = Array.from({ length: active.exam.questions.length }, (_, index) => [...(answers[index] || [])]);
     const current = next[questionIndex] || [];
     next[questionIndex] = multiple
@@ -183,7 +187,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const submitPrivateAttempt = () => {
-    if (!guardSubscription('تقديم محاولات الاختبار متاح بعد تفعيل اشتراك ساري.')) return;
+    if (!examAccess) return setError('تقديم محاولات الاختبار متاح بعد تفعيل اشتراك ساري أو تجربة مجانية واحدة.');
     if (!active || Array.from({ length: active.exam.questions.length }, (_, index) => answers[index]).some(answer => !Array.isArray(answer) || !answer.length)) {
       return setError('أجب عن كل الأسئلة قبل إرسال المحاولة.');
     }
@@ -196,7 +200,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const retryAttempt = () => {
-    if (!active || !guardSubscription('استئناف التدريب متاح بعد تفعيل اشتراك ساري.')) return;
+    if (!active || !examAccess) return;
     const updated = { ...active, answers: [], updatedAt: new Date().toISOString() };
     saveLocalStudentExam(localStorage, updated);
     setDocuments(current => current.map(document => document.id === active.id ? updated : document));
@@ -223,15 +227,15 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   };
 
   const download = async (answerKey = false) => {
-    if (!active || !guardSubscription('تنزيل الاختبارات متاح بعد تفعيل اشتراك ساري.')) return;
+    if (!active || !examAccess) return setError('تنزيل الاختبارات متاح بعد تفعيل اشتراك ساري أو تجربة مجانية واحدة.');
     const mod = await import('html2pdf.js'); const pdf = (mod as any).default || mod;
     const title = answerKey ? 'مفتاح الإجابة' : 'الامتحان';
     const html = `<div dir="rtl" style="font-family:Arial;padding:28px;color:#173f4a"><h1>كنوز طب — ${title}</h1><p>${escapeHtml(active.name)} • مستوى الصعوبة: ${difficultyLabel(active.exam.difficulty || difficulty)}</p>${active.exam.questions.map((question, index) => `<div style="margin:18px 0;border-bottom:1px solid #dcefee;padding-bottom:12px"><b>${index + 1}. ${escapeHtml(question.text)}</b>${answerKey ? `<p>الإجابة الصحيحة: ${question.correct.map(answer => escapeHtml(question.options[answer] || '')).join('، ')}</p><p>${escapeHtml(question.explanation)}</p>` : `<ol>${question.options.map(option => `<li>${escapeHtml(option)}</li>`).join('')}</ol>`}</div>`).join('')}</div>`;
     await pdf().set({ margin: 0, filename: `${active.name.replace(/\.pdf$/i, '')}-${answerKey ? 'answer-key' : 'exam'}.pdf`, html2canvas: { scale: 2 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(html).save();
   };
 
-  if (subscriptionLoading) return <section className="pt-9"><div className="flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-5 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من حالة الاشتراك من الخادم...</div></section>;
-  if (!subscriptionActiveNow) return <section className="pt-9"><div className="mx-auto max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-7 text-center shadow-soft"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#9a6d16]"><LockKeyhole size={29}/></span><h1 className="mt-4 font-display text-2xl text-deep">الاختبارات للمشتركين فقط</h1><p className="mt-3 text-sm leading-7 text-slate-600">لا يمكن إنشاء أو استعادة اختبارات PDF قبل تفعيل اشتراك ساري. افتح «حسابي» لتقديم طلب الاشتراك.</p></div></section>;
+  if (subscriptionLoading || (quotaLoading && !subscriptionActiveNow)) return <section className="pt-9"><div className="flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-5 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من حالة الاشتراك والتجربة المجانية...</div></section>;
+  if (!subscriptionActiveNow && !trialAvailable && !trialUsed) return <section className="pt-9"><div className="mx-auto max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-7 text-center shadow-soft"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#9a6d16]"><LockKeyhole size={29}/></span><h1 className="mt-4 font-display text-2xl text-deep">الاختبارات للمشتركين فقط</h1><p className="mt-3 text-sm leading-7 text-slate-600">لديك تجربة مجانية واحدة لإنشاء اختبار PDF. بعد استخدامها، يلزم تفعيل اشتراك ساري لمتابعة إنشاء الاختبارات.</p></div></section>;
 
   return <section className="pt-9">
     <div className="mb-5">
@@ -247,20 +251,19 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     </div>
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
-        <button type="button" disabled={loading || quotaLoading || !quota || quota.remaining === 0} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
           {loading ? <Loader2 className="animate-spin" size={18}/> : <UploadCloud size={18}/>}إنشاء اختبار تلقائي من PDF
         </button>
         <p className="mt-3 text-sm leading-7 text-deep">أنشئ اختباراتك تلقائياً بمجرد رفع ملف PDF، وسيقوم النظام بتحليل المحتوى وإنشاء أسئلة تعليمية لاختبار مدى فهمك.</p>
-        <p className="mt-2 text-xs leading-6 text-slate-600">You can create your own practice exams simply by uploading a PDF file. Our system will automatically analyze the document and generate examination questions for you.</p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs" role="status">
-          <span className="font-bold text-teal">{quotaLoading ? 'جارٍ تحميل رصيد التوليد...' : quota ? `الطلبات المتبقية خلال الساعة: ${quota.remaining} من ${PDF_GENERATION_LIMIT}` : 'تعذر التحقق من الرصيد؛ حدّث الصفحة لإعادة المحاولة.'}</span>
+          <span className="font-bold text-teal">{quotaLoading ? 'جارٍ التحقق من الرصيد...' : trialAvailable ? 'لديك تجربة مجانية واحدة لإنشاء اختبار PDF.' : trialUsed ? 'تم استخدام التجربة المجانية؛ فعّل اشتراكاً للمتابعة.' : quota ? `الطلبات المتبقية خلال الساعة: ${quota.remaining} من ${PDF_GENERATION_LIMIT}` : 'تعذر التحقق من الرصيد؛ حدّث الصفحة لإعادة المحاولة.'}</span>
           {quota?.remaining === 0 && quota.resetAt && <span className="text-[#b45309]">تتوفر محاولة جديدة بعد {new Date(quota.resetAt).toLocaleString('ar')}</span>}
         </div>
-        {quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد الأقصى: 3 طلبات خلال الساعة. يمكنك إنشاء اختبار PDF جديد بعد انتهاء النافذة.</p>}
-        <input ref={fileInput} type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={loading || quotaLoading || !quota || quota.remaining === 0} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
+        {!trialAvailable && !trialUsed && quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد الأقصى: 3 طلبات خلال الساعة. يمكنك إنشاء اختبار PDF جديد بعد انتهاء النافذة.</p>}
+        <input ref={fileInput} type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
       </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
-      <button type="button" onClick={() => fileInput.current?.click()} disabled={loading || quotaLoading || !quota || quota.remaining === 0} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${quota && quota.remaining > 0 && !quotaLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
+      <button type="button" onClick={() => fileInput.current?.click()} disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${quota && (trialAvailable || quota.remaining > 0) && !quotaLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
         {loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ إنشاء الاختبار من محتوى الملف...' : 'اختر ملف المحاضرة أو الكورس PDF'}</b><small className="mt-1 text-xs text-slate-500">حتى 25 ميجابايت لكل ملف • لا يتم خلط محتوى الملفات</small>
       </button>
     </div>
