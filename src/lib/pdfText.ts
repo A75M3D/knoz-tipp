@@ -1,8 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import PdfWorker from './pdf.worker?worker';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
-
+pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
 export async function extractPdfText(file: File) {
   if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) throw new Error('اختر ملف PDF فقط.');
   const bytes = new Uint8Array(await file.arrayBuffer());
