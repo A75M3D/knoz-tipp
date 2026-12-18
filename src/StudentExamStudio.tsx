@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileText, History, Loader2, LockKeyhole, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
 import { generateExamFromText, type GeneratedExam, type GeneratedExamQuestion, type QuestionType } from './lib/aiExam';
-import { extractPdfText } from './lib/pdfText';
+import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_LABEL, extractDocumentText, type DocumentFileType } from './lib/documentText';
 import { getStudentPdfExamQuota, type StudentPdfExamQuota } from './lib/firestore';
 import { getStoredUser } from './lib/auth';
 import { deleteLocalStudentExam, loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
@@ -38,6 +38,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [activeId, setActiveId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<number[][]>([]);
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
+  const [documentType, setDocumentType] = useState<DocumentFileType>('pdf');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -112,7 +113,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const chooseFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     setError(''); setMessage(''); setResult(null); setScoreNotice(null);
-    if (!ownerUid) return setError('سجّل الدخول بحساب الطالب قبل إنشاء اختبار PDF.');
+    if (!ownerUid) return setError('سجّل الدخول بحساب الطالب قبل إنشاء اختبار.');
     if (subscriptionLoading) return setError('جارٍ التحقق من الاشتراك، حاول بعد لحظات.');
     const canUseTrial = !subscriptionActiveNow && trialAvailable;
     if (!subscriptionActiveNow && !canUseTrial) return setError(trialUsed ? 'انتهت تجربتك المجانية. فعّل اشتراكاً للمتابعة.' : 'إنشاء الاختبارات متاح بعد تفعيل اشتراك ساري أو تجربة مجانية واحدة.');
@@ -121,8 +122,8 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     const { selected, omitted } = selectFilesWithinQuota(Array.from(files), canUseTrial ? 1 : quota.remaining, MAX_FILES);
     const selectionNotice = omitted > 0 ? `تم اختيار أول ${selected.length} ملف فقط بحسب الرصيد المتبقي والحد الأقصى للساعة.` : '';
     if (selectionNotice) setMessage(selectionNotice);
-    if (selected.some(file => (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) || file.size > MAX_FILE_SIZE)) {
-      return setError('اختر ملفاً بصيغة PDF وبحجم لا يتجاوز 25 ميجابايت لكل ملف.');
+    if (selected.some(file => file.size > MAX_FILE_SIZE)) {
+      return setError(`اختر ملفات ${DOCUMENT_FILE_LABEL[documentType]} بحجم لا يتجاوز 25 ميجابايت لكل ملف.`);
     }
     setLoading(true);
     try {
@@ -135,7 +136,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
           setDocuments(current => mergeDocuments(current, [stored]));
           continue;
         }
-        const extracted = await extractPdfText(file);
+        const extracted = await extractDocumentText(file, documentType);
         const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty);
         const now = new Date().toISOString();
         const record: ExamDocument = {
@@ -241,9 +242,9 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     <div className="mb-5">
       <span className="text-xs font-bold text-teal">اختباراتك الخاصة</span>
       <h1 className="mt-1 font-display text-2xl">ولّد اختباراً تدريبياً تلقائياً</h1>
-      <p className="mt-2 text-sm leading-7 text-slate-500">ارفع ملف محاضرة أو كورس بصيغة PDF، وستنشئ لك المنصة اختباراً تدريبياً مخصصاً من محتوى الملف.</p>
+      <p className="mt-2 text-sm leading-7 text-slate-500">ارفع ملف محاضرة أو كورس، وستنشئ لك المنصة اختباراً تدريبياً مخصصاً من محتوى الملف.</p>
       <div className="mt-4 grid gap-3 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4 text-sm leading-7 text-deep sm:grid-cols-3">
-        <div><b className="block text-teal">1. ارفع الملف</b><span>ملف محاضرة أو كورس PDF.</span></div>
+        <div><b className="block text-teal">1. اختر النوع</b><span>PDF أو Word أو PowerPoint.</span></div>
         <div><b className="block text-teal">2. ولّد تلقائياً</b><span>حتى 3 طلبات خلال الساعة.</span></div>
         <div><b className="block text-teal">3. تدرب بذكاء</b><span>تُنشأ أسئلة من محتوى الملف وتجيب عنها داخل المنصة.</span></div>
       </div>
@@ -251,7 +252,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
         <button type="button" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
-          {loading ? <Loader2 className="animate-spin" size={18}/> : <UploadCloud size={18}/>}إنشاء اختبار تلقائي من PDF
+          {loading ? <Loader2 className="animate-spin" size={18}/> : <UploadCloud size={18}/>}إنشاء اختبار تلقائي
         </button>
         <p className="mt-3 text-sm leading-7 text-deep">أنشئ اختباراتك تلقائياً بمجرد رفع ملف PDF، وسيقوم النظام بتحليل المحتوى وإنشاء أسئلة تعليمية لاختبار مدى فهمك.</p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-xs" role="status">
@@ -259,11 +260,11 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
           {quota?.remaining === 0 && quota.resetAt && <span className="text-[#b45309]">تتوفر محاولة جديدة بعد {new Date(quota.resetAt).toLocaleString('ar')}</span>}
         </div>
         {!trialAvailable && !trialUsed && quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد الأقصى: 3 طلبات خلال الساعة. يمكنك إنشاء اختبار PDF جديد بعد انتهاء النافذة.</p>}
-        <input ref={fileInput} type="file" multiple accept="application/pdf,.pdf" className="sr-only" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
+        <input ref={fileInput} type="file" multiple accept={DOCUMENT_FILE_ACCEPT[documentType]} className="sr-only" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
       </div>
-      <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_auto]"><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
+      <div className="mb-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">نوع الملف<select value={documentType} onChange={event => setDocumentType(event.target.value as DocumentFileType)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="pdf">PDF</option><option value="word">Word (DOCX)</option><option value="powerpoint">PowerPoint (PPTX)</option></select></label><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
       <button type="button" onClick={() => fileInput.current?.click()} disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${quota && (trialAvailable || quota.remaining > 0) && !quotaLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
-        {loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ إنشاء الاختبار من محتوى الملف...' : 'اختر ملف المحاضرة أو الكورس PDF'}</b><small className="mt-1 text-xs text-slate-500">حتى 25 ميجابايت لكل ملف • لا يتم خلط محتوى الملفات</small>
+        {loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ إنشاء الاختبار من محتوى الملف...' : 'اختر ملف المحاضرة أو الكورس'}</b><small className="mt-1 text-xs text-slate-500">الصيغة المختارة: {DOCUMENT_FILE_LABEL[documentType]} • حتى 25 ميجابايت لكل ملف</small>
       </button>
     </div>
     {(message || error) && <div className={`mt-4 flex items-start gap-2 rounded-xl p-3 text-xs leading-6 ${error ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-mint text-deep'}`} role={error ? 'alert' : 'status'}>{error ? <AlertTriangle size={17}/> : <CheckCircle2 size={17}/>}<span>{error || message}</span></div>}
