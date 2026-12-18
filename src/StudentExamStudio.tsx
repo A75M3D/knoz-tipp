@@ -242,7 +242,6 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       <span className="text-xs font-bold text-teal">اختباراتك الخاصة</span>
       <h1 className="mt-1 font-display text-2xl">ولّد اختباراً تدريبياً تلقائياً</h1>
       <p className="mt-2 text-sm leading-7 text-slate-500">ارفع ملف محاضرة أو كورس بصيغة PDF، وستنشئ لك المنصة اختباراً تدريبياً مخصصاً من محتوى الملف.</p>
-      <p className="mt-1 text-xs leading-6 text-slate-500">يُحلّل النص المستخرج من الملف عبر Gemini فقط. لا يُرسل ملف PDF نفسه.</p>
       <div className="mt-4 grid gap-3 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4 text-sm leading-7 text-deep sm:grid-cols-3">
         <div><b className="block text-teal">1. ارفع الملف</b><span>ملف محاضرة أو كورس PDF.</span></div>
         <div><b className="block text-teal">2. ولّد تلقائياً</b><span>حتى 3 طلبات خلال الساعة.</span></div>
