@@ -13,6 +13,11 @@ button,input{font:inherit}
 .scrollbar-hide{scrollbar-width:none}
 .glass{background:rgba(255,255,255,.85);backdrop-filter:blur(12px)}
 
+.knoz-ad-banner-sticky{position:sticky;top:78px;z-index:29;display:flex;justify-content:center;padding:8px 12px;background:rgba(247,251,251,.96);backdrop-filter:blur(8px)}
+.knoz-ad-banner-sticky[hidden]{display:none}
+.knoz-ad-banner-slot{position:relative;width:min(468px,calc(100vw - 24px));max-width:100%;overflow:hidden;margin-inline:auto;flex:none}
+.knoz-ad-banner-creative{position:absolute;top:0;left:50%;width:468px;height:60px;margin-left:-234px;transform:scale(var(--knoz-ad-scale,1));transform-origin:top center}
+
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(7,140,151,.38);outline-offset:3px}
 
 @keyframes auth-in { from { opacity: 0; transform: translateY(18px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -64,6 +69,7 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 
 /* Phone: app-like rhythm, safe areas and touch targets */
 @media (max-width:640px){
+  .knoz-ad-banner-sticky{top:calc(70px + env(safe-area-inset-top))}
   header{padding-top:env(safe-area-inset-top)}
   .app-header{padding-top:env(safe-area-inset-top)}
   .app-header>div{height:70px}
@@ -90,6 +96,7 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
 
 /* Desktop: dedicated web-platform composition with a persistent sidebar */
 @media (min-width:1024px){
+  .knoz-ad-banner-sticky{top:86px;margin-right:var(--k-sidebar)}
   body{background:#edf4f4}
   .app-shell{max-width:none;background:rgba(247,251,251,.92);box-shadow:none}
   .app-header{margin-right:var(--k-sidebar);padding-inline:0!important}
