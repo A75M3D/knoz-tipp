@@ -7,6 +7,7 @@ import { getStoredUser } from './lib/auth';
 import { deleteLocalStudentExam, loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
 import { isSubscriptionWindowActive } from './lib/subscription';
 import { selectFilesWithinQuota } from './lib/pdfExamQuota';
+import { ExamAdGate } from './ads/AdManager';
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 5;
@@ -34,6 +35,7 @@ function mergeDocuments(existing: ExamDocument[], added: ExamDocument[]) {
 export default function StudentExamStudio({ subscribed, subscriptionLoading = false, subscriptionStartsAt, subscriptionEndsAt, userUid, academicLevel = 1 }: { subscribed: boolean; subscriptionLoading?: boolean; subscriptionStartsAt?: string; subscriptionEndsAt?: string; userUid?: string; academicLevel?: number }) {
   const ownerUid = userUid || getStoredUser()?.uid || '';
   const fileInput = useRef<HTMLInputElement>(null);
+  const examAdGateInProgress = useRef(false);
   const [documents, setDocuments] = useState<ExamDocument[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [answers, setAnswers] = useState<number[][]>([]);
@@ -125,43 +127,51 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     if (selected.some(file => file.size > MAX_FILE_SIZE)) {
       return setError(`اختر ملفات ${DOCUMENT_FILE_LABEL[documentType]} بحجم لا يتجاوز 25 ميجابايت لكل ملف.`);
     }
-    setLoading(true);
+    if (examAdGateInProgress.current) return;
+    examAdGateInProgress.current = true;
     try {
-      const generated: ExamDocument[] = [];
-      for (const file of selected) {
-        const id = await documentId(file, ownerUid);
-        const stored = readLocalStudentExam(localStorage, ownerUid, id);
-        if (stored && stored.exam.difficulty === difficulty) {
-          generated.push(stored);
-          setDocuments(current => mergeDocuments(current, [stored]));
-          continue;
+      await ExamAdGate(async () => {
+        setLoading(true);
+        try {
+          const generated: ExamDocument[] = [];
+          for (const file of selected) {
+            const id = await documentId(file, ownerUid);
+            const stored = readLocalStudentExam(localStorage, ownerUid, id);
+            if (stored && stored.exam.difficulty === difficulty) {
+              generated.push(stored);
+              setDocuments(current => mergeDocuments(current, [stored]));
+              continue;
+            }
+            const extracted = await extractDocumentText(file, documentType);
+            const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty);
+            const now = new Date().toISOString();
+            const record: ExamDocument = {
+              id, ownerUid, name: file.name, size: file.size, exam,
+              attempts: stored?.attempts || [], answers: stored?.answers || [],
+              createdAt: stored?.createdAt || now, updatedAt: now,
+            };
+            saveLocalStudentExam(localStorage, record);
+            generated.push(record);
+            setDocuments(current => mergeDocuments(current, [record]));
+          }
+          setDocuments(current => mergeDocuments(current, generated));
+          const first = generated[0] || null;
+          setActiveId(first?.id || null);
+          if (first) {
+            localStorage.setItem(privateExamActiveKey(ownerUid), first.id);
+            setAnswers(first.answers || []);
+            setResult(first.attempts[first.attempts.length - 1] || null); setScoreNotice(null);
+          } else setAnswers([]);
+          setMessage(`${selectionNotice ? `${selectionNotice} ` : ''}تم إنشاء أو استعادة ${generated.length} اختبار مستقل. محتوى الأسئلة والإجابات والتقدم والنتائج محفوظة على هذا الجهاز فقط.`);
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : 'تعذر تحليل الملفات وإنشاء الاختبارات.');
+        } finally {
+          await refreshQuota();
+          setLoading(false);
         }
-        const extracted = await extractDocumentText(file, documentType);
-        const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty);
-        const now = new Date().toISOString();
-        const record: ExamDocument = {
-          id, ownerUid, name: file.name, size: file.size, exam,
-          attempts: stored?.attempts || [], answers: stored?.answers || [],
-          createdAt: stored?.createdAt || now, updatedAt: now,
-        };
-        saveLocalStudentExam(localStorage, record);
-        generated.push(record);
-        setDocuments(current => mergeDocuments(current, [record]));
-      }
-      setDocuments(current => mergeDocuments(current, generated));
-      const first = generated[0] || null;
-      setActiveId(first?.id || null);
-      if (first) {
-        localStorage.setItem(privateExamActiveKey(ownerUid), first.id);
-        setAnswers(first.answers || []);
-        setResult(first.attempts[first.attempts.length - 1] || null); setScoreNotice(null);
-      } else setAnswers([]);
-      setMessage(`${selectionNotice ? `${selectionNotice} ` : ''}تم إنشاء أو استعادة ${generated.length} اختبار مستقل. محتوى الأسئلة والإجابات والتقدم والنتائج محفوظة على هذا الجهاز فقط.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'تعذر تحليل الملفات وإنشاء الاختبارات.');
+      });
     } finally {
-      await refreshQuota();
-      setLoading(false);
+      examAdGateInProgress.current = false;
     }
   };
 
