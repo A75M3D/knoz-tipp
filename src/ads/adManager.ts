@@ -52,3 +52,20 @@ export function loadPersistentBanner(target: HTMLElement): Promise<BannerState> 
 
   return bannerLoadPromise;
 }
+
+/** Loads one fresh copy of the supplied ad into an interstitial placement. */
+export function loadInterstitialAd(target: HTMLElement): Promise<BannerState> {
+  return new Promise<BannerState>(resolve => {
+    const script = document.createElement('script');
+    script.id = `knoz-ad-gate-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    script.src = BANNER_SCRIPT_SRC;
+    script.async = true;
+    script.dataset.cfasync = 'false';
+    script.onload = () => resolve('loaded');
+    script.onerror = () => {
+      console.warn('[KNOZ_ADS] Interstitial ad script failed to load. The student can continue.');
+      resolve('failed');
+    };
+    target.appendChild(script);
+  });
+}
