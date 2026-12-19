@@ -1,5 +1,5 @@
-const BANNER_SCRIPT_ID = 'knoz-adsterra-banner-7ce5167fa9db18d48394cd64d673a21e';
-const BANNER_SCRIPT_SRC = 'https://bauval.org/22/7ce5167fa9db18d48394cd64d673a21e';
+const BANNER_SCRIPT_ID = 'knoz-ad-bauval-97ea0ad109d0b815128693c9d34f21f3';
+const BANNER_SCRIPT_SRC = 'https://bauval.org/14/97ea0ad109d0b815128693c9d34f21f3';
 
 type BannerState = 'idle' | 'loading' | 'loaded' | 'failed';
 
@@ -26,15 +26,6 @@ export function loadPersistentBanner(target: HTMLElement): Promise<BannerState> 
 
   bannerState = 'loading';
   bannerLoadPromise = new Promise<BannerState>(resolve => {
-    // This is the exact atOptions payload supplied for the persistent banner.
-    (window as Window & { atOptions?: Record<string, unknown> }).atOptions = {
-      key: '7ce5167fa9db18d48394cd64d673a21e',
-      format: 'iframe',
-      height: 60,
-      width: 468,
-      params: {},
-    };
-
     const script = document.createElement('script');
     script.id = BANNER_SCRIPT_ID;
     script.src = BANNER_SCRIPT_SRC;
