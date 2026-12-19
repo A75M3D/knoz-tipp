@@ -31,7 +31,7 @@ function mergeDocuments(existing: ExamDocument[], added: ExamDocument[]) {
   return Array.from(byId.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-export default function StudentExamStudio({ subscribed, subscriptionLoading = false, subscriptionStartsAt, subscriptionEndsAt, userUid, academicLevel = 1, onRequestGenerate }: { subscribed: boolean; subscriptionLoading?: boolean; subscriptionStartsAt?: string; subscriptionEndsAt?: string; userUid?: string; academicLevel?: number; onRequestGenerate?: () => void }) {
+export default function StudentExamStudio({ subscribed, subscriptionLoading = false, subscriptionStartsAt, subscriptionEndsAt, userUid, academicLevel = 1 }: { subscribed: boolean; subscriptionLoading?: boolean; subscriptionStartsAt?: string; subscriptionEndsAt?: string; userUid?: string; academicLevel?: number }) {
   const ownerUid = userUid || getStoredUser()?.uid || '';
   const fileInput = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<ExamDocument[]>([]);
@@ -101,20 +101,6 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
       .finally(() => { if (!cancelled) setQuotaLoading(false); });
     return () => { cancelled = true; };
   }, [subscriptionActiveNow, subscriptionLoading, ownerUid]);
-
-  useEffect(() => {
-    const continueAfterAd = () => fileInput.current?.click();
-    window.addEventListener('knooz:allow-exam-generation', continueAfterAd);
-    return () => window.removeEventListener('knooz:allow-exam-generation', continueAfterAd);
-  }, []);
-
-
-
-
-  const requestGeneration = () => {
-    if (onRequestGenerate) onRequestGenerate();
-    else fileInput.current?.click();
-  };
 
   const refreshQuota = async () => {
     if (!subscriptionActiveNow && !quota?.trialAvailable && !quota?.trialUsed) return;
@@ -262,7 +248,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     </div>
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
-        <button type="button" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onClick={requestGeneration} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
           {loading ? <Loader2 className="animate-spin" size={18}/> : <UploadCloud size={18}/>}إنشاء اختبار تلقائي
         </button>
         <p className="mt-3 text-sm leading-7 text-deep">أنشئ اختباراتك تلقائياً بمجرد رفع ملف PDF، وسيقوم النظام بتحليل المحتوى وإنشاء أسئلة تعليمية لاختبار مدى فهمك.</p>
@@ -274,7 +260,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         <input ref={fileInput} type="file" multiple accept={DOCUMENT_FILE_ACCEPT[documentType]} className="sr-only" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
       </div>
       <div className="mb-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">نوع الملف<select value={documentType} onChange={event => setDocumentType(event.target.value as DocumentFileType)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="pdf">PDF</option><option value="word">Word (DOCX)</option><option value="powerpoint">PowerPoint (PPTX)</option></select></label><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
-      <button type="button" onClick={requestGeneration} disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${quota && (trialAvailable || quota.remaining > 0) && !quotaLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
+      <button type="button" onClick={() => fileInput.current?.click()} disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${quota && (trialAvailable || quota.remaining > 0) && !quotaLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
         {loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ إنشاء الاختبار من محتوى الملف...' : 'اختر ملف المحاضرة أو الكورس'}</b><small className="mt-1 text-xs text-slate-500">الصيغة المختارة: {DOCUMENT_FILE_LABEL[documentType]} • حتى 25 ميجابايت لكل ملف</small>
       </button>
     </div>
