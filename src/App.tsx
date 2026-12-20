@@ -103,35 +103,56 @@ function AppContent() {
     updateInProgress.current = true;
     setRefreshing(true);
     setUpdateError(null);
+    const reloadFreshVersion = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.set('__knooz_update', String(Date.now()));
+      window.location.replace(url.toString());
+    };
     try {
       const registration = (window as any).__knoozPwaRegistration?.() as ServiceWorkerRegistration | undefined;
       if (!registration || !('serviceWorker' in navigator)) {
-        window.location.reload();
+        reloadFreshVersion();
         return;
       }
-      await registration.update();
-      const waitingWorker = registration.waiting;
-      if (!waitingWorker) throw new Error('لا توجد نسخة جديدة جاهزة للتثبيت.');
-      const controllerChanged = new Promise<void>((resolve, reject) => {
-        const cleanup = () => { window.clearTimeout(timeout); navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange); };
-        const onControllerChange = () => { cleanup(); resolve(); };
-        const timeout = window.setTimeout(() => { cleanup(); reject(new Error('انتهت مهلة تفعيل النسخة الجديدة.')); }, 10000);
-        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
-      });
-      const updateSW = (window as any).__knoozUpdateSW as ((reloadPage?: boolean) => Promise<void>) | undefined;
-      if (updateSW) await updateSW(true);
-      else waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-      await controllerChanged;
-      if (!updateSW) {
-        const url = new URL(window.location.href);
-        url.searchParams.set('__knooz_update', String(Date.now()));
-        window.location.replace(url.toString());
+      let waitingWorker = registration.waiting;
+      try {
+        await registration.update();
+      } catch (error) {
+        console.warn('[KNOOZ_PWA_UPDATE_CHECK]', error);
       }
+      waitingWorker = registration.waiting ?? waitingWorker;
+      if (!waitingWorker) { reloadFreshVersion(); return; }
+      await new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+          window.clearTimeout(timeout);
+          navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+          waitingWorker?.removeEventListener('statechange', onWorkerStateChange);
+        };
+        const finishIfActivated = () => {
+          if (waitingWorker?.state === 'activated' || navigator.serviceWorker.controller === waitingWorker) {
+            cleanup();
+            resolve();
+          }
+        };
+        const onControllerChange = () => finishIfActivated();
+        const onWorkerStateChange = () => finishIfActivated();
+        const timeout = window.setTimeout(() => {
+          cleanup();
+          reject(new Error('activation-timeout'));
+        }, 15000);
+        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+        waitingWorker?.addEventListener('statechange', onWorkerStateChange);
+        finishIfActivated();
+        waitingWorker?.postMessage({ type: 'SKIP_WAITING' });
+      });
+      reloadFreshVersion();
     } catch (error) {
       console.error('[KNOOZ_PWA_UPDATE]', error);
       updateInProgress.current = false;
       setRefreshing(false);
-      setUpdateError('تعذر تثبيت التحديث الآن. تحقق من اتصال الإنترنت ثم أعد المحاولة.');
+      setUpdateError(error instanceof Error && error.message === 'activation-timeout'
+        ? 'تأخر تفعيل النسخة الجديدة. أغلقي التطبيق وافتحيه مجدداً لإكمال التحديث.'
+        : 'تعذر تفعيل النسخة الجديدة الآن. أغلقي التطبيق وافتحيه ثم أعيدي المحاولة.');
     }
   };
   const installApp = async () => { setShowInstallButton(false); if (installPrompt) { try { await installPrompt.prompt(); const choice = await installPrompt.userChoice; if (choice?.outcome === 'accepted') localStorage.setItem('knooz-installed', 'true'); } finally { setInstallPrompt(null); } } else notify('من قائمة المتصفح اختر إضافة إلى الشاشة الرئيسية أو تثبيت التطبيق.'); };
