@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileText, History, Loader2, LockKeyhole, RefreshCw, Trash2, UploadCloud } from 'lucide-react';
-import { generateExamFromText, type GeneratedExam, type GeneratedExamQuestion, type QuestionType } from './lib/aiExam';
-import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_LABEL, extractDocumentText, type DocumentFileType } from './lib/documentText';
+import { type GeneratedExamQuestion, type QuestionType } from './lib/aiExam';
+import { DOCUMENT_FILE_ACCEPT, DOCUMENT_FILE_LABEL, type DocumentFileType } from './lib/documentText';
 import { getStudentPdfExamQuota, type StudentPdfExamQuota } from './lib/firestore';
 import { getStoredUser } from './lib/auth';
-import { deleteLocalStudentExam, loadLocalStudentExams, privateExamActiveKey, readLocalStudentExam, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
+import { deleteLocalStudentExam, loadLocalStudentExams, privateExamActiveKey, saveLocalStudentExam, type LocalStudentExam, type PrivatePracticeAttempt } from './lib/privateExamStorage';
 import { isSubscriptionWindowActive } from './lib/subscription';
 import { selectFilesWithinQuota } from './lib/pdfExamQuota';
+import { getExamGenerationSnapshot, startExamGeneration, subscribeToExamGeneration, type ExamGenerationSnapshot } from './lib/examGeneration';
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024;
 const MAX_FILES = 5;
@@ -15,10 +16,21 @@ type Difficulty = 'easy' | 'medium' | 'hard';
 type Attempt = PrivatePracticeAttempt;
 type ExamDocument = LocalStudentExam;
 
-async function documentId(file: File, ownerUid: string) {
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-  return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
+function GenerationProgress({ state }: { state: ExamGenerationSnapshot }) {
+  if (state.status === 'idle') return null;
+  const running = state.status === 'running';
+  const failed = state.status === 'error';
+  const stageLabels = { identifying: 'التحقق من الملف', extracting: 'استخراج المحتوى', generating: 'إنشاء الأسئلة', saving: 'حفظ الاختبار', restoring: 'استعادة اختبار محفوظ', completed: 'اكتمل الإنشاء', error: 'تعذّر الإكمال' };
+  const stage = state.stage ? stageLabels[state.stage] : 'جارٍ تجهيز الملفات';
+  return <div className={`mt-4 rounded-2xl border p-4 ${failed ? 'border-[#f0c7c1] bg-[#fffaf8]' : 'border-[#b7deda] bg-[#f4fcfa]'}`} role={failed ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">
+    <div className="flex items-start gap-3"><span className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${failed ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-white text-teal'}`}>{running ? <Loader2 size={18} className="animate-spin"/> : failed ? <AlertTriangle size={18}/> : <CheckCircle2 size={18}/>}</span><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><b className="text-sm text-deep">{running ? stage : failed ? 'لم يكتمل إنشاء كل الاختبارات' : 'اكتمل إنشاء الاختبارات'}</b>{state.totalFiles > 0 && <span className="shrink-0 text-[10px] font-bold text-teal">{state.completedFiles}/{state.totalFiles} ملف</span>}</div><p className="mt-1 break-words text-xs leading-6 text-slate-600">{failed ? state.error : state.message}</p>
+      <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-teal"><span>{running && state.currentFile ? state.currentFile : failed ? 'الملفات المكتملة محفوظة' : 'تم حفظ الاختبارات على هذا الجهاز'}</span><span>{state.progress}%</span></div>
+      <div className="exam-progress-track mt-1.5" role="progressbar" aria-label="مراحل إنشاء الاختبار المكتملة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.progress} aria-valuetext={`${state.completedMilestones} من ${state.totalMilestones} مراحل مكتملة`}><div className="exam-progress-fill" style={{ width: `${state.progress}%` }}>{state.stage === 'generating' && <span className="exam-progress-shimmer"/>}</div></div>
+      {running && state.stage === 'generating' && <small className="mt-1.5 block text-[10px] text-slate-500">قد تستغرق هذه المرحلة وقتاً؛ الشريط يتحرك عند إنجاز مرحلة فعلية ولا يقدّر وقت استجابة النموذج.</small>}
+    </div></div>
+  </div>;
 }
+
 function isCorrect(question: GeneratedExamQuestion, answer: number[]) { return question.correct.length === answer.length && question.correct.every(index => answer.includes(index)); }
 function scoreFeedback(score: number) {
   if (score < 50) return { animal: '🐶', title: 'لا تحزن، المحاولة الجاية أفضل!', detail: 'راجع الإجابات بهدوء ثم جرّب مرة أخرى.', motion: 'score-pet-cry' };
@@ -39,7 +51,8 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
   const [answers, setAnswers] = useState<number[][]>([]);
   const [difficulty, setDifficulty] = useState<Difficulty>('medium');
   const [documentType, setDocumentType] = useState<DocumentFileType>('pdf');
-  const [loading, setLoading] = useState(false);
+  const generation = useSyncExternalStore(subscribeToExamGeneration, getExamGenerationSnapshot, getExamGenerationSnapshot);
+  const loading = generation.status === 'running';
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<Attempt | null>(null);
@@ -122,43 +135,23 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     if (selected.some(file => file.size > MAX_FILE_SIZE)) {
       return setError(`اختر ملفات ${DOCUMENT_FILE_LABEL[documentType]} بحجم لا يتجاوز 25 ميجابايت لكل ملف.`);
     }
-    setLoading(true);
     try {
-      const generated: ExamDocument[] = [];
-      for (const file of selected) {
-        const id = await documentId(file, ownerUid);
-        const stored = readLocalStudentExam(localStorage, ownerUid, id);
-        if (stored && stored.exam.difficulty === difficulty) {
-          generated.push(stored);
-          setDocuments(current => mergeDocuments(current, [stored]));
-          continue;
-        }
-        const extracted = await extractDocumentText(file, documentType);
-        const exam: GeneratedExam = await generateExamFromText(extracted.text, 10, difficulty);
-        const now = new Date().toISOString();
-        const record: ExamDocument = {
-          id, ownerUid, name: file.name, size: file.size, exam,
-          attempts: stored?.attempts || [], answers: stored?.answers || [],
-          createdAt: stored?.createdAt || now, updatedAt: now,
-        };
-        saveLocalStudentExam(localStorage, record);
-        generated.push(record);
-        setDocuments(current => mergeDocuments(current, [record]));
-      }
-      setDocuments(current => mergeDocuments(current, generated));
+      const generated = await startExamGeneration(selected, { ownerUid, documentType, difficulty });
+      const refreshed = loadLocalStudentExams(localStorage, ownerUid);
+      setDocuments(refreshed);
       const first = generated[0] || null;
       setActiveId(first?.id || null);
       if (first) {
         localStorage.setItem(privateExamActiveKey(ownerUid), first.id);
         setAnswers(first.answers || []);
-        setResult(first.attempts[first.attempts.length - 1] || null); setScoreNotice(null);
+        setResult(first.attempts[first.attempts.length - 1] || null);
+        setScoreNotice(null);
       } else setAnswers([]);
-      setMessage(`${selectionNotice ? `${selectionNotice} ` : ''}تم إنشاء أو استعادة ${generated.length} اختبار مستقل. محتوى الأسئلة والإجابات والتقدم والنتائج محفوظة على هذا الجهاز فقط.`);
+      setMessage(selectionNotice);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر تحليل الملفات وإنشاء الاختبارات.');
     } finally {
       await refreshQuota();
-      setLoading(false);
     }
   };
 
@@ -232,8 +225,8 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
     await pdf().set({ margin: 0, filename: `${active.name.replace(/\.pdf$/i, '')}-${answerKey ? 'answer-key' : 'exam'}.pdf`, html2canvas: { scale: 2 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' } }).from(html).save();
   };
 
-  if (subscriptionLoading || (quotaLoading && !subscriptionActiveNow)) return <section className="pt-9"><div className="flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-5 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من حالة الاشتراك والتجربة المجانية...</div></section>;
-  if (!subscriptionActiveNow && !trialAvailable && !trialUsed) return <section className="pt-9"><div className="mx-auto max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-7 text-center shadow-soft"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#9a6d16]"><LockKeyhole size={29}/></span><h1 className="mt-4 font-display text-2xl text-deep">الاختبارات للمشتركين فقط</h1><p className="mt-3 text-sm leading-7 text-slate-600">لديك تجربة مجانية واحدة لإنشاء اختبار PDF. بعد استخدامها، يلزم تفعيل اشتراك ساري لمتابعة إنشاء الاختبارات.</p></div></section>;
+  if (subscriptionLoading || (quotaLoading && !subscriptionActiveNow)) return <section className="pt-9"><div className="flex items-center gap-3 rounded-2xl border border-[#dcefee] bg-white p-5 text-sm text-slate-600" role="status"><Loader2 className="animate-spin text-teal" size={19}/>جارٍ التحقق من حالة الاشتراك والتجربة المجانية...</div><GenerationProgress state={generation}/></section>;
+  if (!subscriptionActiveNow && !trialAvailable && !trialUsed) return <section className="pt-9"><div className="mx-auto max-w-xl rounded-3xl border border-[#f0d7a0] bg-white p-7 text-center shadow-soft"><span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#fff8e8] text-[#9a6d16]"><LockKeyhole size={29}/></span><h1 className="mt-4 font-display text-2xl text-deep">الاختبارات للمشتركين فقط</h1><p className="mt-3 text-sm leading-7 text-slate-600">لديك تجربة مجانية واحدة لإنشاء اختبار PDF. بعد استخدامها، يلزم تفعيل اشتراك ساري لمتابعة إنشاء الاختبارات.</p></div><GenerationProgress state={generation}/></section>;
 
   return <section className="pt-9">
     <div className="mb-5">
@@ -246,6 +239,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         <div><b className="block text-teal">3. تدرب بذكاء</b><span>تُنشأ أسئلة من محتوى الملف وتجيب عنها داخل المنصة.</span></div>
       </div>
     </div>
+    <GenerationProgress state={generation}/>
     <div className="rounded-3xl border border-[#dcefee] bg-white p-5 shadow-soft md:p-7">
       <div className="mb-4 rounded-2xl border border-[#b7deda] bg-[#f3fffd] p-4">
         <button type="button" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onClick={() => fileInput.current?.click()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal px-4 py-3 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
@@ -259,7 +253,7 @@ export default function StudentExamStudio({ subscribed, subscriptionLoading = fa
         {!trialAvailable && !trialUsed && quota?.remaining === 0 && <p className="mt-2 text-xs font-bold text-[#c85f50]" role="alert">وصلت إلى الحد الأقصى: 3 طلبات خلال الساعة. يمكنك إنشاء اختبار PDF جديد بعد انتهاء النافذة.</p>}
         <input ref={fileInput} type="file" multiple accept={DOCUMENT_FILE_ACCEPT[documentType]} className="sr-only" disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} onChange={event => { void chooseFiles(event.target.files); event.currentTarget.value = ''; }}/>
       </div>
-      <div className="mb-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">نوع الملف<select value={documentType} onChange={event => setDocumentType(event.target.value as DocumentFileType)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="pdf">PDF</option><option value="word">Word (DOCX)</option><option value="powerpoint">PowerPoint (PPTX)</option></select></label><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
+      <div className="mb-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">نوع الملف<select disabled={loading} value={documentType} onChange={event => setDocumentType(event.target.value as DocumentFileType)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="pdf">PDF</option><option value="word">Word (DOCX)</option><option value="powerpoint">PowerPoint (PPTX)</option></select></label><label className="text-xs font-bold">مستوى صعوبة الأسئلة<select disabled={loading} value={difficulty} onChange={event => setDifficulty(event.target.value as Difficulty)} className="mt-1 block w-full rounded-xl border border-[#e4eef0] p-3 text-sm"><option value="easy">سهل</option><option value="medium">متوسط</option><option value="hard">صعب</option></select></label><div className="self-end text-xs text-slate-500">حتى 5 ملفات في الاختيار • 25 ميجابايت للملف</div></div>
       <button type="button" onClick={() => fileInput.current?.click()} disabled={loading || quotaLoading || !quota || (!trialAvailable && quota.remaining === 0)} className={`flex min-h-36 w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${quota && (trialAvailable || quota.remaining > 0) && !quotaLoading ? 'border-[#b7deda] bg-[#f8ffff] hover:border-teal' : 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-70'}`}>
         {loading ? <Loader2 className="animate-spin text-teal" size={34}/> : <UploadCloud className="text-teal" size={34}/>}<b className="mt-3 text-sm">{loading ? 'جارٍ إنشاء الاختبار من محتوى الملف...' : 'اختر ملف المحاضرة أو الكورس'}</b><small className="mt-1 text-xs text-slate-500">الصيغة المختارة: {DOCUMENT_FILE_LABEL[documentType]} • حتى 25 ميجابايت لكل ملف</small>
       </button>
