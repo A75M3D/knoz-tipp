@@ -17,6 +17,29 @@ afterEach(() => {
 describe('exam generation lifecycle', () => {
   it('continues after the page unsubscribes and exposes the completed result to a later page', async () => {
     let finishModelRequest: ((exam: GeneratedExam) => void) | undefined;
+    let resumeReading: () => void = () => {};
+    let reportHalfRead: () => void = () => {};
+    const halfRead = new Promise<void>(resolve => { reportHalfRead = resolve; });
+    class ControlledFileReader {
+      result: ArrayBuffer | string | null = null;
+      error: DOMException | null = null;
+      onprogress: ((event: ProgressEvent<FileReader>) => unknown) | null = null;
+      onload: ((event: ProgressEvent<FileReader>) => unknown) | null = null;
+      onerror: ((event: ProgressEvent<FileReader>) => unknown) | null = null;
+      onabort: ((event: ProgressEvent<FileReader>) => unknown) | null = null;
+      readAsArrayBuffer(file: Blob) {
+        this.onprogress?.({ lengthComputable: true, loaded: file.size / 2, total: file.size } as ProgressEvent<FileReader>);
+        reportHalfRead();
+        void (async () => {
+          await new Promise<void>(resolve => { resumeReading = resolve; });
+          this.result = await file.arrayBuffer();
+          this.onprogress?.({ lengthComputable: true, loaded: file.size, total: file.size } as ProgressEvent<FileReader>);
+          this.onload?.({} as ProgressEvent<FileReader>);
+        })();
+      }
+      abort() {}
+    }
+    vi.stubGlobal('FileReader', ControlledFileReader);
     const modelResponse = new Promise<GeneratedExam>(resolve => { finishModelRequest = resolve; });
     vi.mocked(generateExamFromText).mockReturnValue(modelResponse);
     vi.mocked(extractDocumentText).mockResolvedValue({ text: 'lecture contents', pages: 1 });
@@ -24,11 +47,17 @@ describe('exam generation lifecycle', () => {
     vi.mocked(saveLocalStudentExam).mockImplementation(() => undefined);
     vi.stubGlobal('localStorage', {});
 
-    const file = new File(['lecture'], 'lecture.pdf', { type: 'application/pdf' });
+    const file = new File(['12345678'], 'lecture.pdf', { type: 'application/pdf' });
     const updates = vi.fn();
     const unsubscribe = subscribeToExamGeneration(updates);
     const job = startExamGeneration([file], { ownerUid: 'student-1', documentType: 'pdf', difficulty: 'medium' });
 
+    expect(getExamGenerationSnapshot().status).toBe('running');
+    expect(getExamGenerationSnapshot().stage).toBe('identifying');
+    await halfRead;
+    expect(getExamGenerationSnapshot().progress).toBe(12);
+    expect(getExamGenerationSnapshot().message).toContain('50% من بياناته');
+    resumeReading();
     await vi.waitFor(() => expect(getExamGenerationSnapshot().stage).toBe('generating'));
     expect(getExamGenerationSnapshot().status).toBe('running');
     unsubscribe(); // Simulates StudentExamStudio unmounting during SPA navigation.

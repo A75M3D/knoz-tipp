@@ -17,16 +17,12 @@ type Attempt = PrivatePracticeAttempt;
 type ExamDocument = LocalStudentExam;
 
 function GenerationProgress({ state }: { state: ExamGenerationSnapshot }) {
-  if (state.status === 'idle') return null;
-  const running = state.status === 'running';
+  if (state.status === 'idle' || state.status === 'running') return null;
   const failed = state.status === 'error';
-  const stageLabels = { identifying: 'التحقق من الملف', extracting: 'استخراج المحتوى', generating: 'إنشاء الأسئلة', saving: 'حفظ الاختبار', restoring: 'استعادة اختبار محفوظ', completed: 'اكتمل الإنشاء', error: 'تعذّر الإكمال' };
-  const stage = state.stage ? stageLabels[state.stage] : 'جارٍ تجهيز الملفات';
   return <div className={`mt-4 rounded-2xl border p-4 ${failed ? 'border-[#f0c7c1] bg-[#fffaf8]' : 'border-[#b7deda] bg-[#f4fcfa]'}`} role={failed ? 'alert' : 'status'} aria-live="polite" aria-atomic="true">
-    <div className="flex items-start gap-3"><span className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${failed ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-white text-teal'}`}>{running ? <Loader2 size={18} className="animate-spin"/> : failed ? <AlertTriangle size={18}/> : <CheckCircle2 size={18}/>}</span><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><b className="text-sm text-deep">{running ? stage : failed ? 'لم يكتمل إنشاء كل الاختبارات' : 'اكتمل إنشاء الاختبارات'}</b>{state.totalFiles > 0 && <span className="shrink-0 text-[10px] font-bold text-teal">{state.completedFiles}/{state.totalFiles} ملف</span>}</div><p className="mt-1 break-words text-xs leading-6 text-slate-600">{failed ? state.error : state.message}</p>
-      <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-teal"><span>{running && state.currentFile ? state.currentFile : failed ? 'الملفات المكتملة محفوظة' : 'تم حفظ الاختبارات على هذا الجهاز'}</span><span>{state.progress}%</span></div>
+    <div className="flex items-start gap-3"><span className={`mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl ${failed ? 'bg-[#fff0ed] text-[#c85f50]' : 'bg-white text-teal'}`}>{failed ? <AlertTriangle size={18}/> : <CheckCircle2 size={18}/>}</span><div className="min-w-0 flex-1"><div className="flex items-center justify-between gap-2"><b className="text-sm text-deep">{failed ? 'لم يكتمل إنشاء كل الاختبارات' : 'اكتمل إنشاء الاختبارات'}</b>{state.totalFiles > 0 && <span className="shrink-0 text-[10px] font-bold text-teal">{state.completedFiles}/{state.totalFiles} ملف</span>}</div><p className="mt-1 break-words text-xs leading-6 text-slate-600">{failed ? state.error : state.message}</p>
+      <div className="mt-3 flex items-center justify-between text-[10px] font-bold text-teal"><span>{failed ? 'الملفات المكتملة محفوظة' : 'تم حفظ الاختبارات على هذا الجهاز'}</span><span>{state.progress}%</span></div>
       <div className="exam-progress-track mt-1.5" role="progressbar" aria-label="مراحل إنشاء الاختبار المكتملة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.progress} aria-valuetext={`${state.completedMilestones} من ${state.totalMilestones} مراحل مكتملة`}><div className="exam-progress-fill" style={{ width: `${state.progress}%` }}>{state.stage === 'generating' && <span className="exam-progress-shimmer"/>}</div></div>
-      {running && state.stage === 'generating' && <small className="mt-1.5 block text-[10px] text-slate-500">قد تستغرق هذه المرحلة وقتاً؛ الشريط يتحرك عند إنجاز مرحلة فعلية ولا يقدّر وقت استجابة النموذج.</small>}
     </div></div>
   </div>;
 }

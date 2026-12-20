@@ -46,8 +46,26 @@ function errorMessage(cause: unknown) {
   return cause instanceof Error ? cause.message : 'تعذر تحليل الملفات وإنشاء الاختبارات.';
 }
 
-async function documentId(file: File, ownerUid: string) {
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+function readFileWithProgress(file: File, onProgress: (ratio: number) => void): Promise<ArrayBuffer> {
+  if (typeof FileReader === 'undefined') return file.arrayBuffer().then(buffer => { onProgress(1); return buffer; });
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onprogress = event => {
+      if (event.lengthComputable && event.total > 0) onProgress(Math.min(1, event.loaded / event.total));
+    };
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) { onProgress(1); resolve(reader.result); }
+      else reject(new Error('تعذرت قراءة بيانات الملف المحدد.'));
+    };
+    reader.onerror = () => reject(reader.error || new Error('تعذرت قراءة بيانات الملف المحدد.'));
+    reader.onabort = () => reject(new Error('تم إيقاف قراءة الملف قبل اكتمالها.'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function documentId(file: File, ownerUid: string, onReadProgress: (ratio: number) => void) {
+  const content = await readFileWithProgress(file, onReadProgress);
+  const digest = await crypto.subtle.digest('SHA-256', content);
   return Array.from(new Uint8Array(digest)).map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -67,8 +85,9 @@ export async function startExamGeneration(files: File[], { ownerUid, documentTyp
   const generated: LocalStudentExam[] = [];
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-  const updateProgress = (patch: Partial<ExamGenerationSnapshot>) => {
-    const progress = Math.floor((completedMilestones / totalMilestones) * 100);
+  const updateProgress = (patch: Partial<ExamGenerationSnapshot>, activeMilestoneProgress = 0) => {
+    const boundedProgress = Math.max(0, Math.min(1, activeMilestoneProgress));
+    const progress = Math.floor(((completedMilestones + boundedProgress) / totalMilestones) * 100);
     publish({ ...patch, completedMilestones, totalMilestones, progress });
   };
   const completeMilestone = () => { completedMilestones += 1; };
@@ -82,7 +101,9 @@ export async function startExamGeneration(files: File[], { ownerUid, documentTyp
     for (const [index, file] of files.entries()) {
       const common = { completedFiles: index, totalFiles: files.length, currentFile: file.name };
       updateProgress({ ...common, stage: 'identifying', message: `جارٍ التحقق من الملف ${index + 1} من ${files.length}: ${file.name}` });
-      const id = await documentId(file, ownerUid);
+      const id = await documentId(file, ownerUid, ratio => updateProgress({
+        ...common, stage: 'identifying', message: `جارٍ قراءة الملف ${file.name}: ${Math.round(ratio * 100)}% من بياناته.`,
+      }, ratio));
       completeMilestone();
       updateProgress({ ...common, stage: 'extracting', message: `تم التعرف على الملف؛ جارٍ استخراج محتواه (${index + 1} من ${files.length}).` });
 

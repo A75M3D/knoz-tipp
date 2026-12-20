@@ -3,7 +3,7 @@ import { CheckCircle2, Loader2, Trophy, X } from 'lucide-react';
 import { clearExamGenerationNotice, getExamGenerationSnapshot, subscribeToExamGeneration, type ExamGenerationStage } from './lib/examGeneration';
 
 const STAGE_LABEL: Record<ExamGenerationStage, string> = {
-  identifying: 'التحقق من الملف',
+  identifying: 'قراءة الملف',
   extracting: 'استخراج المحتوى',
   generating: 'إنشاء الأسئلة',
   saving: 'حفظ الاختبار',
@@ -14,7 +14,7 @@ const STAGE_LABEL: Record<ExamGenerationStage, string> = {
 
 export default function ExamGenerationStatus({ currentView, onOpenTests }: { currentView: string; onOpenTests: () => void }) {
   const state = useSyncExternalStore(subscribeToExamGeneration, getExamGenerationSnapshot, getExamGenerationSnapshot);
-  if (currentView === 'quizzes' || state.status === 'idle') return null;
+  if (state.status === 'idle' || (currentView === 'quizzes' && state.status !== 'running')) return null;
 
   const running = state.status === 'running';
   const failed = state.status === 'error';
@@ -31,7 +31,7 @@ export default function ExamGenerationStatus({ currentView, onOpenTests }: { cur
         <p className="mt-1 text-xs leading-5 text-slate-500">{state.message}</p>
         {running && <>
           <div className="mt-3 flex items-center justify-between gap-2 text-[10px] font-bold text-teal"><span className="truncate">{state.currentFile}</span><span>{state.completedFiles}/{state.totalFiles} ملف · {state.progress}%</span></div>
-          <div className="exam-progress-track mt-1.5" role="progressbar" aria-label="مراحل إنشاء الاختبارات المكتملة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.progress} aria-valuetext={`${state.completedMilestones} من ${state.totalMilestones} مراحل مكتملة`}><div className="exam-progress-fill" style={{ width: `${state.progress}%` }}>{state.stage === 'generating' && <span className="exam-progress-shimmer"/>}</div></div>
+          <div className="exam-progress-track mt-1.5" role="progressbar" aria-label="تقدم إنشاء الاختبارات" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.progress} aria-valuetext={`${state.progress}%؛ ${state.completedMilestones} من ${state.totalMilestones} مراحل مكتملة`}><div className="exam-progress-fill" style={{ width: `${state.progress}%` }}>{state.stage === 'generating' && <span className="exam-progress-shimmer"/>}</div></div>
           {state.stage === 'generating' && <small className="mt-1.5 block text-[10px] text-slate-500">الذكاء الاصطناعي يُنشئ الأسئلة؛ النسبة تتحدث عند اكتمال المرحلة.</small>}
         </>}
       </div>
