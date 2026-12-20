@@ -1,3 +1,4 @@
+import { Buffer } from 'buffer';
 import { extractPdfText } from './pdfText';
 
 export type DocumentFileType = 'pdf' | 'word' | 'powerpoint';
@@ -5,13 +6,13 @@ export type DocumentFileType = 'pdf' | 'word' | 'powerpoint';
 export const DOCUMENT_FILE_ACCEPT: Record<DocumentFileType, string> = {
   pdf: '.pdf,application/pdf',
   word: '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  powerpoint: '.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  powerpoint: '.ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
 
 export const DOCUMENT_FILE_LABEL: Record<DocumentFileType, string> = {
   pdf: 'PDF',
   word: 'Word (DOCX)',
-  powerpoint: 'PowerPoint (PPTX)',
+  powerpoint: 'PowerPoint (PPT/PPTX)',
 };
 
 function hasExtension(file: File, extensions: string[]) {
@@ -24,7 +25,7 @@ function validateFileType(file: File, type: DocumentFileType) {
     ? file.type === 'application/pdf' || hasExtension(file, ['.pdf'])
     : type === 'word'
       ? hasExtension(file, ['.docx'])
-      : hasExtension(file, ['.pptx']);
+      : hasExtension(file, ['.ppt', '.pptx']);
   if (!valid) throw new Error(`اختر ملفاً من نوع ${DOCUMENT_FILE_LABEL[type]} بعد تحديد نوع الملف الصحيح.`);
 }
 
@@ -36,7 +37,29 @@ async function extractWordText(file: File) {
   return { text, pages: 1 };
 }
 
+async function extractLegacyPowerPointText(file: File) {
+  const runtime = globalThis as typeof globalThis & { Buffer?: typeof Buffer };
+  const previousBuffer = runtime.Buffer;
+  if (!previousBuffer) runtime.Buffer = Buffer;
+
+  try {
+    const { parsePpt } = await import('@jose.espana/docstream/dist/parsers/legacy/ppt.js');
+    const options = { newlineDelimiter: '\n' } as Parameters<typeof parsePpt>[1];
+    const presentation = await parsePpt(Buffer.from(await file.arrayBuffer()), options);
+    const slides = presentation.content
+      .filter(node => node.type === 'slide' && node.text?.trim())
+      .map((node, index) => `شريحة ${index + 1}: ${node.text?.trim() || ''}`);
+    const text = (slides.length ? slides.join('\n\n') : presentation.toText()).trim();
+    if (!text) throw new Error('هذا الملف لا يحتوي نصاً قابلاً للاستخراج.');
+    return { text, pages: slides.length || 1 };
+  } finally {
+    if (!previousBuffer) Reflect.deleteProperty(runtime, 'Buffer');
+  }
+}
+
 async function extractPowerPointText(file: File) {
+  if (hasExtension(file, ['.ppt'])) return extractLegacyPowerPointText(file);
+
   const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(await file.arrayBuffer());
   const slideNames = Object.keys(zip.files)
