@@ -95,6 +95,15 @@ main input:focus,main select:focus,main textarea:focus{box-shadow:0 0 0 4px rgba
   .app-nav{width:min(620px,calc(100vw - 32px))!important}
 }
 
+/* Truthful, milestone-based exam generation feedback */
+.exam-progress-track{position:relative;height:10px;overflow:hidden;border-radius:999px;background:#e8f1f0;direction:rtl}
+.exam-progress-fill{position:relative;height:100%;overflow:hidden;border-radius:999px;background:linear-gradient(90deg,#075665,#087f8c 55%,#16a69f);transition:width .45s cubic-bezier(.2,.75,.25,1)}
+.exam-progress-shimmer{position:absolute;inset-block:0;left:-35%;width:35%;border-radius:999px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.72),transparent);animation:exam-progress-shimmer 1.3s ease-in-out infinite}
+@keyframes exam-progress-shimmer{0%{transform:translateX(0)}100%{transform:translateX(390%)}}
+.exam-global-dock{position:fixed;z-index:50;inset-inline:12px;bottom:calc(92px + env(safe-area-inset-bottom));width:min(520px,calc(100% - 24px));margin-inline:auto;border:1px solid rgba(183,222,218,.9);border-radius:20px;background:rgba(255,255,255,.96);padding:14px;box-shadow:0 18px 46px rgba(7,86,101,.2);backdrop-filter:blur(16px)}
+@media (min-width:1024px){.exam-global-dock{inset-inline:auto;right:calc(var(--k-sidebar) + 22px);bottom:22px;width:min(420px,calc(100% - var(--k-sidebar) - 44px))}}
+@media (prefers-reduced-motion:reduce){.exam-progress-fill{transition:none}.exam-progress-shimmer{animation:none;opacity:.35}}
+
 /* Desktop: dedicated web-platform composition with a persistent sidebar */
 @media (min-width:1024px){
   .knoz-ad-banner-sticky{top:86px;margin-right:var(--k-sidebar)}
