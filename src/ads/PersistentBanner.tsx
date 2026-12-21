@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { loadPersistentBanner } from './adManager';
 
-const ORIGINAL_WIDTH = 468;
-const ORIGINAL_HEIGHT = 60;
+const ORIGINAL_WIDTH = 320;
+const ORIGINAL_HEIGHT = 50;
 
 type PersistentBannerProps = {
   visible: boolean;
@@ -10,6 +10,7 @@ type PersistentBannerProps = {
 
 export default function PersistentBanner({ visible }: PersistentBannerProps) {
   const slotRef = useRef<HTMLDivElement>(null);
+  const creativeRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [failed, setFailed] = useState(false);
 
@@ -33,7 +34,7 @@ export default function PersistentBanner({ visible }: PersistentBannerProps) {
   }, []);
 
   useEffect(() => {
-    const placement = slotRef.current;
+    const placement = creativeRef.current;
     if (!visible || !placement) return;
 
     let cancelled = false;
@@ -57,6 +58,7 @@ export default function PersistentBanner({ visible }: PersistentBannerProps) {
         style={{ height: `${ORIGINAL_HEIGHT * scale}px` }}
       >
         <div
+          ref={creativeRef}
           className="knoz-ad-banner-creative"
           style={{ '--knoz-ad-scale': scale } as CSSProperties}
         />
