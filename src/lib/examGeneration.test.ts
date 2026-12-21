@@ -48,18 +48,21 @@ describe('exam generation lifecycle', () => {
     vi.stubGlobal('localStorage', {});
 
     const file = new File(['12345678'], 'lecture.pdf', { type: 'application/pdf' });
-    const updates = vi.fn();
+    const progressHistory: number[] = [];
+    const updates = vi.fn(() => progressHistory.push(getExamGenerationSnapshot().progress));
     const unsubscribe = subscribeToExamGeneration(updates);
     const job = startExamGeneration([file], { ownerUid: 'student-1', documentType: 'pdf', difficulty: 'medium' });
 
     expect(getExamGenerationSnapshot().status).toBe('running');
     expect(getExamGenerationSnapshot().stage).toBe('identifying');
+    expect(progressHistory[0]).toBe(0);
     await halfRead;
-    expect(getExamGenerationSnapshot().progress).toBe(12);
+    expect(getExamGenerationSnapshot().progress).toBe(5);
     expect(getExamGenerationSnapshot().message).toContain('50% من بياناته');
     resumeReading();
     await vi.waitFor(() => expect(getExamGenerationSnapshot().stage).toBe('generating'));
     expect(getExamGenerationSnapshot().status).toBe('running');
+    expect(getExamGenerationSnapshot().progress).toBe(30);
     unsubscribe(); // Simulates StudentExamStudio unmounting during SPA navigation.
     expect(getExamGenerationSnapshot().status).toBe('running');
 

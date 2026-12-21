@@ -21,6 +21,8 @@ const INITIAL_SNAPSHOT: ExamGenerationSnapshot = {
   status: 'idle', jobId: null, progress: 0, completedMilestones: 0, totalMilestones: 0,
   completedFiles: 0, totalFiles: 0, currentFile: '', stage: null, message: '', error: '',
 };
+// Per file: identify 10%, extract 20%, generate 60%, save 10%; generation stays honest without token-level streaming.
+const FILE_STAGE_WEIGHTS = [0.1, 0.2, 0.6, 0.1] as const;
 
 let snapshot = INITIAL_SNAPSHOT;
 const listeners = new Set<() => void>();
@@ -81,13 +83,17 @@ export async function startExamGeneration(files: File[], { ownerUid, documentTyp
   if (!files.length) return [];
 
   let completedMilestones = 0;
-  const totalMilestones = files.length * 4;
+  const totalMilestones = files.length * FILE_STAGE_WEIGHTS.length;
   const generated: LocalStudentExam[] = [];
   const jobId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
   const updateProgress = (patch: Partial<ExamGenerationSnapshot>, activeMilestoneProgress = 0) => {
     const boundedProgress = Math.max(0, Math.min(1, activeMilestoneProgress));
-    const progress = Math.floor(((completedMilestones + boundedProgress) / totalMilestones) * 100);
+    const completedFiles = Math.floor(completedMilestones / FILE_STAGE_WEIGHTS.length);
+    const stageIndex = completedMilestones % FILE_STAGE_WEIGHTS.length;
+    const completedStageWeight = FILE_STAGE_WEIGHTS.slice(0, stageIndex).reduce((total, weight) => total + weight, 0);
+    const completedWork = completedFiles + completedStageWeight + boundedProgress * FILE_STAGE_WEIGHTS[stageIndex];
+    const progress = Math.floor((completedWork / files.length) * 100);
     publish({ ...patch, completedMilestones, totalMilestones, progress });
   };
   const completeMilestone = () => { completedMilestones += 1; };
