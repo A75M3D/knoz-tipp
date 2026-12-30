@@ -8,8 +8,14 @@ service firebase.storage {
         // Keep admin authorization identity-based; never hardcode an email address here.
         && request.auth.token.admin == true;
     }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    function notBlocked() {
+      return verified() && (isAdmin()
+        || !firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        || firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('blocked', false) != true);
+    }
     function activeSubscription() {
-      return signedIn()
+      return notBlocked()
         && firestore.exists(/databases/(default)/documents/subscriptions/$(request.auth.uid))
         && firestore.get(/databases/(default)/documents/subscriptions/$(request.auth.uid)).data.status == 'active'
         && firestore.get(/databases/(default)/documents/subscriptions/$(request.auth.uid)).data.endsAt >= request.time;
@@ -45,7 +51,7 @@ service firebase.storage {
 
     match /users/{uid}/profile/{fileName} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      allow write: if isAdmin() || (signedIn()
+      allow write: if isAdmin() || (notBlocked()
         && request.auth.uid == uid
         && request.resource.size < 8 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)'));
@@ -53,7 +59,7 @@ service firebase.storage {
 
     match /users/{uid}/cover/{fileName} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      allow write: if isAdmin() || (signedIn()
+      allow write: if isAdmin() || (notBlocked()
         && request.auth.uid == uid
         && request.resource.size < 8 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)'));

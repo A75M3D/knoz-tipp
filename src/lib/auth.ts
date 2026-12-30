@@ -1,6 +1,6 @@
-import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, runTransaction, setDoc } from 'firebase/firestore';
 import { db, auth, firebaseEnabled } from './firebase';
-import { createUserWithEmailAndPassword, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, updatePassword, updateProfile, type User } from 'firebase/auth';
+import { createUserWithEmailAndPassword, GoogleAuthProvider, linkWithCredential, onAuthStateChanged, sendEmailVerification, sendPasswordResetEmail, signInWithEmailAndPassword, signInWithPopup, signOut, updatePassword, updateProfile, type AuthCredential, type User } from 'firebase/auth';
 import { isAdminIdentity } from './adminIdentity';
 export { ADMIN_EMAIL } from './adminIdentity';
 
@@ -30,11 +30,121 @@ async function mapUser(user: User): Promise<AppUser> {
   };
 }
 
+export class GoogleLinkRequiredError extends Error {
+  readonly code = 'auth/account-exists-with-different-credential';
+  constructor(readonly email: string, readonly credential: AuthCredential) {
+    super('يوجد حساب بهذا البريد وكلمة مرور. أدخل كلمة المرور مرة واحدة لربط حساب قوقل به دون إنشاء حساب جديد.');
+    this.name = 'GoogleLinkRequiredError';
+  }
+}
+
+export function authErrorMessage(error: unknown): string {
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+  const messages: Record<string, string> = {
+    'auth/popup-closed-by-user': '',
+    'auth/cancelled-popup-request': '',
+    'auth/popup-blocked': 'المتصفح حظر نافذة قوقل. اسمح بالنوافذ المنبثقة لهذا الموقع ثم حاول مرة أخرى.',
+    'auth/operation-not-allowed': 'المتابعة بقوقل غير مفعّلة بعد في إعدادات المنصة. تابع بالبريد الإلكتروني حاليًا.',
+    'auth/account-exists-with-different-credential': 'يوجد حساب بهذا البريد بطريقة دخول أخرى. سجّل الدخول بالبريد وكلمة المرور لربط قوقل به.',
+    'auth/credential-already-in-use': 'حساب قوقل هذا مرتبط بحساب آخر بالفعل.',
+    'auth/invalid-credential': 'بيانات الدخول غير صحيحة. راجع البريد وكلمة المرور وحاول مرة أخرى.',
+    'auth/user-not-found': 'لا يوجد حساب بهذا البريد. أنشئ حسابًا جديدًا أو راجع البريد.',
+    'auth/wrong-password': 'كلمة المرور غير صحيحة.',
+    'auth/email-already-in-use': 'يوجد حساب بهذا البريد بالفعل. سجّل الدخول بدل إنشاء حساب جديد.',
+    'auth/weak-password': 'كلمة المرور ضعيفة. استخدم 6 أحرف على الأقل.',
+    'auth/invalid-email': 'اكتب بريدًا إلكترونيًا صحيحًا.',
+    'auth/user-disabled': 'تم تعطيل هذا الحساب. تواصل مع إدارة المنصة.',
+    'auth/too-many-requests': 'محاولات كثيرة في وقت قصير. انتظر قليلًا ثم حاول مرة أخرى.',
+    'auth/network-request-failed': 'تعذر الاتصال بالشبكة. راجع اتصالك وحاول مرة أخرى.',
+    'auth/provider-already-linked': 'حساب قوقل مرتبط بحسابك بالفعل.',
+    'auth/unauthorized-domain': 'نطاق الموقع غير مصرّح له بتسجيل الدخول بقوقل بعد. تابع بالبريد الإلكتروني.',
+    'auth/user-mismatch': 'بيانات الدخول لا تطابق الحساب الحالي. سجّل الخروج وحاول مرة أخرى.',
+    'auth/requires-recent-login': 'لأمان حسابك، سجّل الدخول من جديد ثم أعد المحاولة.',
+  };
+  if (code in messages) return messages[code];
+  if (error instanceof Error && error.message === '') return '';
+  if (error instanceof Error && /[\u0600-\u06FF]/.test(error.message)) return error.message;
+  return 'حدث خطأ أثناء تسجيل الدخول. حاول مرة أخرى.';
+}
+
+async function finalizeGoogleUser(user: User, academicLevel = 1): Promise<AppUser> {
+  if (!auth || !db) throw new Error('خدمة Firebase غير مهيأة. لا يمكن تسجيل الدخول.');
+  const assertCurrent = () => { if (auth?.currentUser?.uid !== user.uid) throw new Error('تغيّرت جلسة الدخول أثناء العملية. حاول مرة أخرى.'); };
+  try {
+    assertCurrent();
+    const appUser = await mapUser(user);
+    assertCurrent();
+    if (appUser.blocked && !appUser.isAdmin) throw new Error('تم حظر هذا الحساب من إدارة المنصة. تواصل مع الإدارة.');
+    if (!user.emailVerified && !appUser.isAdmin) {
+      try { await sendEmailVerification(user); } catch { /* يمكن إعادة الإرسال من شاشة التحقق */ }
+      throw new Error('البريد غير مؤكد. أرسلنا رسالة تأكيد، راجع الوارد ثم سجّل الدخول من جديد.');
+    }
+    const profileRef = doc(db, 'users', user.uid);
+    await runTransaction(db, async (transaction) => {
+      const profile = await transaction.get(profileRef);
+      if (!profile.exists()) {
+        transaction.set(profileRef, {
+          name: user.displayName?.trim() || user.email?.split('@')[0] || 'طالب',
+          email: user.email?.trim().toLowerCase() || '',
+          academicLevel: Math.min(6, Math.max(1, Number(academicLevel) || 1)),
+          emailVerified: user.emailVerified,
+          ...(user.photoURL ? { photoUrl: user.photoURL } : {}),
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    });
+    assertCurrent();
+    return mapUser(user);
+  } catch (error) {
+    if (auth?.currentUser?.uid === user.uid) { try { await signOut(auth); } catch { /* الجلسة منتهية أصلًا */ } }
+    if (error instanceof Error && /[\u0600-\u06FF]/.test(error.message)) throw error;
+    throw new Error(authErrorMessage(error));
+  }
+}
+
+export async function signInWithGoogle(academicLevel = 1): Promise<AppUser> {
+  if (!firebaseEnabled || !auth || !db) throw new Error('خدمة Firebase غير مهيأة. لا يمكن تسجيل الدخول.');
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    const result = await signInWithPopup(auth, provider);
+    return await finalizeGoogleUser(result.user, academicLevel);
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+    if (code === 'auth/account-exists-with-different-credential') {
+      const credential = GoogleAuthProvider.credentialFromError(error as Parameters<typeof GoogleAuthProvider.credentialFromError>[0]);
+      const email = String((error as { customData?: { email?: unknown } }).customData?.email || '').trim().toLowerCase();
+      if (credential && email) throw new GoogleLinkRequiredError(email, credential);
+    }
+    const message = authErrorMessage(error);
+    const wrapped = new Error(message) as Error & { code?: string };
+    if (code) wrapped.code = code;
+    throw wrapped;
+  }
+}
+
+export async function linkGoogleCredential(email: string, password: string, credential: AuthCredential, academicLevel = 1): Promise<AppUser> {
+  if (!firebaseEnabled || !auth || !db) throw new Error('خدمة Firebase غير مهيأة. لا يمكن تسجيل الدخول.');
+  try {
+    const result = await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+    const linked = await linkWithCredential(result.user, credential);
+    return await finalizeGoogleUser(linked.user, academicLevel);
+  } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code || '') : '';
+    if (code === 'auth/provider-already-linked' && auth.currentUser) return finalizeGoogleUser(auth.currentUser, academicLevel);
+    if (error instanceof Error && /[\u0600-\u06FF]/.test(error.message) && !(error instanceof GoogleLinkRequiredError)) throw error;
+    const wrapped = new Error(authErrorMessage(error)) as Error & { code?: string };
+    if (code) wrapped.code = code;
+    throw wrapped;
+  }
+}
+
 export async function signIn(email: string, password: string): Promise<AppUser> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!normalizedEmail || !password) throw new Error('أدخل البريد الإلكتروني وكلمة المرور.');
   if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن تسجيل الدخول.');
-  const result = await signInWithEmailAndPassword(auth, normalizedEmail, password);
+  let result;
+  try { result = await signInWithEmailAndPassword(auth, normalizedEmail, password); } catch (error) { throw new Error(authErrorMessage(error)); }
   const appUser = await mapUser(result.user);
   if (appUser.blocked && !appUser.isAdmin) {
     await signOut(auth);
@@ -54,7 +164,8 @@ export async function signUp(name: string, email: string, password: string, acad
   if (cleanName.length < 2) throw new Error('اكتب الاسم الكامل.');
   if (!normalizedEmail || password.length < 6) throw new Error('استخدم بريداً صحيحاً وكلمة مرور من 6 أحرف على الأقل.');
   if (!firebaseEnabled || !auth) throw new Error('خدمة Firebase غير مهيأة. لا يمكن إنشاء الحساب.');
-  const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+  let result;
+  try { result = await createUserWithEmailAndPassword(auth, normalizedEmail, password); } catch (error) { throw new Error(authErrorMessage(error)); }
   try {
     await sendEmailVerification(result.user);
     return mapUser(result.user);
@@ -120,10 +231,28 @@ export function observeAuth(callback: (user: AppUser | null) => void) {
   if (!auth || !firebaseEnabled) { callback(null); return () => undefined; }
   return onAuthStateChanged(auth, async (user) => {
     if (!user) { callback(null); return; }
-    const token = await user.getIdTokenResult();
-    const isAdmin = isAdminIdentity(user.email, user.emailVerified, token.claims.admin);
-    if (!user.emailVerified && !isAdmin) { callback(null); return; }
-    callback(await mapUser(user));
+    const uid = user.uid;
+    try {
+      const token = await user.getIdTokenResult();
+      if (auth?.currentUser?.uid !== uid) return;
+      const isAdmin = isAdminIdentity(user.email, user.emailVerified, token.claims.admin);
+      if (!user.emailVerified && !isAdmin) { callback(null); return; }
+      const appUser = await mapUser(user);
+      if (auth?.currentUser?.uid !== uid) return;
+      if (!appUser.isAdmin && db) {
+        const profile = await getDoc(doc(db, 'users', uid));
+        if (auth?.currentUser?.uid !== uid) return;
+        if (!profile.exists()) { callback(null); return; }
+      }
+      if (appUser.blocked && !appUser.isAdmin) {
+        await signOut(auth);
+        if (auth?.currentUser?.uid === uid) callback(null);
+        return;
+      }
+      callback(appUser);
+    } catch {
+      if (auth?.currentUser?.uid === uid) callback(null);
+    }
   });
 }
 
@@ -159,7 +288,7 @@ export async function changePassword(password: string) {
 export async function resetPassword(email: string) {
   if (!auth || !firebaseEnabled) throw new Error('Firebase Authentication غير متاح حالياً.');
   if (!email.trim()) throw new Error('اكتب البريد الإلكتروني أولاً.');
-  await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+  try { await sendPasswordResetEmail(auth, email.trim().toLowerCase()); } catch (error) { throw new Error(authErrorMessage(error)); }
 }
 
 export async function updateUserPhoto(photoUrl: string) {
